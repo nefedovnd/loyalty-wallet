@@ -17,13 +17,17 @@ internal enum class CashbackCategory(val label: String, val icon: Int, vararg va
     RESTAURANTS("Рестораны", R.drawable.ic_cashback_dining, "Кафе и рестораны", "Рестораны / кафе"),
     FAST_FOOD("Фастфуд", R.drawable.ic_cashback_burger),
     SUPERMARKETS("Супермаркеты", R.drawable.ic_cashback_cart, "Продукты", "Продукты / супермаркеты"),
-    CINEMA("Кино", R.drawable.ic_cashback_cinema, "Кино и развлечения"),
+    CINEMA("Кино и развлечения", R.drawable.ic_cashback_cinema, "Кино"),
+    TAXI("Такси", R.drawable.ic_cashback_taxi),
     MARKETPLACES("Маркетплейсы", R.drawable.ic_cashback_bag),
     DIXY("Дикси", R.drawable.ic_cashback_store),
     PHARMACIES("Аптеки", R.drawable.ic_cashback_pharmacy),
     FLOWERS("Цветы", R.drawable.ic_cashback_flower);
 
     companion object {
+        fun presetName(name: String): String? = entries.firstOrNull { it.label.equals(name, true) }?.label
+            ?: CINEMA.label.takeIf { name.equals("Кино", true) }
+
         fun iconFor(label: String): Int = entries.firstOrNull { category ->
             category.label.equals(label, true) || category.aliases.any { it.equals(label, true) }
         }?.icon ?: R.drawable.ic_cashback_tag
@@ -97,20 +101,25 @@ internal data class CashbackData(
     val offers: List<CashbackOffer> = emptyList(),
     val categories: List<String> = emptyList(),
     val banks: List<String> = emptyList(),
+    val categoryOrders: Map<YearMonth, List<String>> = emptyMap(),
 ) {
     fun withOffer(offer: CashbackOffer): CashbackData {
-        val label = (CashbackCategory.entries.map(CashbackCategory::label) + categories)
-            .firstOrNull { it.equals(offer.category, true) } ?: offer.category
+        val label = CashbackCategory.presetName(offer.category)
+            ?: categories.firstOrNull { it.equals(offer.category, true) } ?: offer.category
         val bank = CashbackBank.presetName(offer.bank) ?: banks.firstOrNull { it.equals(offer.bank, true) } ?: offer.bank
         val updated = offers.toMutableList()
         val existing = updated.indexOfFirst { it.id == offer.id }
         val record = offer.copy(category = label, bank = bank)
         if (existing < 0) updated.add(record) else updated[existing] = record
-        return CashbackData(updated, customCategories(categories + label), customBanks(banks + bank))
+        return copy(offers = updated, categories = customCategories(categories + label), banks = customBanks(banks + bank))
     }
+
+    fun withCategoryOrder(month: YearMonth, order: List<String>?): CashbackData = copy(categoryOrders =
+        if (order == null) categoryOrders - month else categoryOrders + (month to order.distinct()))
 
     fun json() = JSONObject().put("offers", JSONArray(offers.map(CashbackOffer::json)))
         .put("categories", JSONArray(categories)).put("banks", JSONArray(banks))
+        .put("categoryOrders", JSONObject(categoryOrders.mapKeys { it.key.toString() }.mapValues { JSONArray(it.value) }))
 
     companion object {
         fun read(text: String): CashbackData {
@@ -124,18 +133,25 @@ internal data class CashbackData(
             val banks = (document as? JSONObject)?.optJSONArray("banks") ?: JSONArray()
             val records = List(offers.length()) { index ->
                 val offer = CashbackOffer.read(offers.getJSONObject(index))
-                val preset = CashbackBank.presetName(offer.bank)
-                if (preset == null) offer else offer.copy(bank = preset)
+                offer.copy(
+                    bank = CashbackBank.presetName(offer.bank) ?: offer.bank,
+                    category = CashbackCategory.presetName(offer.category) ?: offer.category,
+                )
             }
             val categoryNames = List(categories.length(), categories::getString) + records.map(CashbackOffer::category)
             val bankNames = List(banks.length(), banks::getString) + records.map(CashbackOffer::bank)
-            return CashbackData(records, customCategories(categoryNames), customBanks(bankNames))
+            val savedOrders = (document as? JSONObject)?.optJSONObject("categoryOrders")
+            val orders = savedOrders?.let { json ->
+                json.keys().asSequence().associate { key ->
+                    val order = json.getJSONArray(key)
+                    YearMonth.parse(key) to List(order.length(), order::getString).map(::cashbackCategoryKey).distinct()
+                }
+            }.orEmpty()
+            return CashbackData(records, customCategories(categoryNames), customBanks(bankNames), orders)
         }
 
-        private fun customCategories(names: List<String>): List<String> {
-            val presets = CashbackCategory.entries.map { it.label.lowercase(Locale.ROOT) }.toSet()
-            return customNames(names.filter { it.lowercase(Locale.ROOT) !in presets })
-        }
+        private fun customCategories(names: List<String>): List<String> =
+            customNames(names.filter { CashbackCategory.presetName(it) == null })
 
         private fun customBanks(names: List<String>): List<String> =
             customNames(names.filter { CashbackBank.presetName(it) == null })
@@ -145,6 +161,11 @@ internal data class CashbackData(
                 .distinctBy { it.lowercase(Locale.ROOT) }
     }
 }
+
+internal fun cashbackCategoryKey(name: String): String = (CashbackCategory.presetName(name) ?: name).lowercase(Locale.ROOT)
+
+internal fun orderCashbackCategories(automatic: Set<String>, saved: List<String>): List<String> =
+    saved.filter { it in automatic }.let { present -> present + (automatic - present.toSet()) }
 
 internal class CashbackStore(context: Context) {
     private val file = AtomicFile(File(context.filesDir, "cashback.json"))

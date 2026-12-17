@@ -3,6 +3,7 @@ package io.github.nefedovnd.loyaltywallet
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -86,13 +87,16 @@ internal fun CashbackScreen(model: WalletModel) {
     var toggled by rememberSaveable(monthValue, byBank) { mutableStateOf(arrayListOf<String>()) }
     var editing by rememberSaveable { mutableStateOf(false) }
     var editId by rememberSaveable { mutableStateOf<String?>(null) }
+    var reordering by rememberSaveable(monthValue) { mutableStateOf(false) }
     val month = YearMonth.parse(monthValue)
     val offers = model.cashbackOffers
     val groups = remember(offers, month, byBank) {
         offers.orEmpty().filter { it.month == month }.sortedByDescending(CashbackOffer::rate).groupBy {
-            (if (byBank) it.bank else it.category).lowercase(Russian)
+            if (byBank) it.bank.lowercase(Russian) else cashbackCategoryKey(it.category)
         }
     }
+    val savedOrder = model.cashbackCategoryOrders[month]
+    val order = if (byBank) groups.keys.toList() else orderCashbackCategories(groups.keys, savedOrder.orEmpty())
 
     LaunchedEffect(offers, model.busy, model.cashbackLoadError) {
         if (offers == null && !model.busy && !model.cashbackLoadError) model.loadCashback()
@@ -113,9 +117,16 @@ internal fun CashbackScreen(model: WalletModel) {
                     }
                 }
             }
-            Row(Modifier.padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(!byBank, { byBank = false }, label = { Text("По категориям") })
-                FilterChip(byBank, { byBank = true }, label = { Text("По банкам") })
+            Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(!byBank, { byBank = false }, label = { Text("По категориям") })
+                    FilterChip(byBank, { byBank = true }, label = { Text("По банкам") })
+                }
+                if (!byBank && (groups.size > 1 || savedOrder != null)) {
+                    IconButton(onClick = { reordering = true }, enabled = !model.busy) {
+                        Icon(painterResource(R.drawable.ic_cashback_reorder), "Изменить порядок категорий")
+                    }
+                }
             }
             when {
                 model.cashbackLoadError -> {
@@ -133,8 +144,9 @@ internal fun CashbackScreen(model: WalletModel) {
                 else -> LazyColumn(
                     verticalArrangement = Arrangement.spacedBy(5.dp), contentPadding = PaddingValues(bottom = 98.dp),
                 ) {
-                    groups.entries.forEachIndexed { index, (key, entries) ->
-                        val expanded = (index == 0) != (key in toggled)
+                    order.forEachIndexed { index, key ->
+                        val entries = groups.getValue(key)
+                        val expanded = (groups.keys.first() == key) != (key in toggled)
                         val title = if (byBank) entries.first().bank else entries.first().category
                         item("group:$key") {
                             Surface(
@@ -177,6 +189,15 @@ internal fun CashbackScreen(model: WalletModel) {
         if (editId == null || offer != null) {
             CashbackEditor(model, month, offer, close = { editing = false })
         }
+    }
+    if (reordering && !byBank && offers != null && !model.cashbackLoadError) {
+        CashbackCategoryOrderSheet(
+            labels = groups.mapValues { (_, entries) -> entries.first().category },
+            currentOrder = order,
+            hasSavedOrder = savedOrder != null,
+            busy = model.busy,
+            close = { reordering = false },
+        ) { updated -> model.saveCashbackCategoryOrder(month, updated) { reordering = false } }
     }
 }
 
@@ -236,7 +257,7 @@ private fun CashbackEditor(model: WalletModel, month: YearMonth, offer: Cashback
                 value = category, label = "Категория", customLabel = "Своя категория", inputLabel = "Название категории",
                 options = CashbackCategory.entries.map(CashbackCategory::label) + model.cashbackCategories,
                 enabled = available, optionIcon = { CashbackCategoryIcon(it) },
-            ) { category = it }
+            ) { category = CashbackCategory.presetName(it) ?: it }
             CashbackChoiceField(
                 value = bank, label = "Банк", customLabel = "Свой банк", inputLabel = "Название банка",
                 options = CashbackBank.entries.map(CashbackBank::label) + model.cashbackBanks,
@@ -345,7 +366,7 @@ private fun CashbackChoiceField(
 }
 
 @Composable
-private fun CashbackCategoryIcon(category: String) {
+internal fun CashbackCategoryIcon(category: String) {
     Icon(painterResource(CashbackCategory.iconFor(category)), null, Modifier.size(19.dp),
         tint = MaterialTheme.colorScheme.primary)
 }

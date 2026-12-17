@@ -14,6 +14,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.time.YearMonth
 
 internal enum class Screen { HOME, DETAIL, EDIT, TRANSFER, UPDATES, SCAN, APPLE_WALLET, SYNC }
 internal enum class Transfer { BACKUP, CSV }
@@ -63,6 +64,7 @@ internal class WalletModel(app: Application) : AndroidViewModel(app) {
     val cashbackOffers get() = cashbackData?.offers
     val cashbackCategories get() = cashbackData?.categories.orEmpty()
     val cashbackBanks get() = cashbackData?.banks.orEmpty()
+    val cashbackCategoryOrders get() = cashbackData?.categoryOrders.orEmpty()
     var cashbackLoadError by mutableStateOf(false)
         private set
     val syncConflicts get() = cardState.conflicts
@@ -166,6 +168,13 @@ internal class WalletModel(app: Application) : AndroidViewModel(app) {
     fun deleteCashback(id: String, onSaved: () -> Unit) = task {
         val current = checkNotNull(cashbackData)
         val next = current.copy(offers = current.offers.filterNot { it.id == id })
+        io { cashbackStore.save(next) }
+        cashbackData = next
+        onSaved()
+    }
+
+    fun saveCashbackCategoryOrder(month: YearMonth, order: List<String>?, onSaved: () -> Unit) = task {
+        val next = checkNotNull(cashbackData).withCategoryOrder(month, order)
         io { cashbackStore.save(next) }
         cashbackData = next
         onSaved()

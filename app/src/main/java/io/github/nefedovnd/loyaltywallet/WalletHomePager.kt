@@ -1,5 +1,8 @@
 package io.github.nefedovnd.loyaltywallet
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.ScrollableDefaults
 import androidx.compose.foundation.gestures.scrollable
@@ -17,11 +20,17 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
@@ -37,12 +46,51 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 @Composable
-internal fun WalletHomePager(state: PagerState, cards: @Composable () -> Unit, cashback: @Composable () -> Unit) {
+internal fun WalletHomePager(
+    state: PagerState,
+    headerVisible: Boolean,
+    cards: @Composable () -> Unit,
+    cashback: @Composable () -> Unit,
+) {
     Column(Modifier.fillMaxSize()) {
-        WalletSectionHeadings(state)
+        WalletHeaderVisibility(headerVisible) { WalletSectionHeadings(state) }
         HorizontalPager(state, Modifier.weight(1f).fillMaxWidth(), verticalAlignment = Alignment.Top) { page ->
             if (page == 0) cards() else cashback()
         }
+    }
+}
+
+@Composable
+internal fun WalletHeaderVisibility(visible: Boolean, content: @Composable () -> Unit) {
+    AnimatedVisibility(
+        visible,
+        enter = expandVertically(expandFrom = Alignment.Top),
+        exit = shrinkVertically(shrinkTowards = Alignment.Top),
+    ) { content() }
+}
+
+internal class CardsHeaderScroll(private val threshold: Float) : NestedScrollConnection {
+    var expanded by mutableStateOf(true)
+        private set
+    private var distance = 0f
+
+    fun expand() {
+        expanded = true
+        distance = 0f
+    }
+
+    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+        if (source != NestedScrollSource.UserInput) return Offset.Zero
+
+        val delta = if (expanded) -consumed.y else consumed.y + available.y
+        if (delta < 0f) distance = 0f else distance += delta
+        if (!expanded && available.y > 0f) {
+            expand()
+        } else if (distance >= threshold) {
+            expanded = !expanded
+            distance = 0f
+        }
+        return Offset.Zero
     }
 }
 

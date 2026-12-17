@@ -70,6 +70,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalView
@@ -87,7 +88,8 @@ import java.util.Locale
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun HomeScreen(
-    model: WalletModel, showHeading: Boolean, openFiles: () -> Unit, openMigration: () -> Unit, scan: () -> Unit,
+    model: WalletModel, headerScroll: CardsHeaderScroll, showHeading: Boolean, openFiles: () -> Unit,
+    openMigration: () -> Unit, scan: () -> Unit,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     var favorites by rememberSaveable { mutableStateOf(false) }
@@ -96,6 +98,7 @@ internal fun HomeScreen(
     var choosingSort by rememberSaveable { mutableStateOf(false) }
     val categories = model.categories
     val activeCategory = category?.takeIf { it in categories }
+    LaunchedEffect(headerScroll, query, favorites, activeCategory) { headerScroll.expand() }
     val collator = Collator.getInstance(Locale.getDefault())
     val filtered = model.cards.filter { card ->
         (!favorites || card.favorite) && (activeCategory == null || card.category.equals(activeCategory, true)) &&
@@ -142,8 +145,10 @@ internal fun HomeScreen(
             }
             else -> Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
                 if (showHeading) {
-                    Text("Мои карты", Modifier.padding(bottom = 14.dp), style = MaterialTheme.typography.displaySmall,
-                        fontWeight = FontWeight.SemiBold)
+                    WalletHeaderVisibility(headerScroll.expanded) {
+                        Text("Мои карты", Modifier.padding(bottom = 14.dp), style = MaterialTheme.typography.displaySmall,
+                            fontWeight = FontWeight.SemiBold)
+                    }
                 }
                 OutlinedTextField(
                     query, { query = it }, Modifier.fillMaxWidth(), placeholder = { Text("Найти карту") },
@@ -185,7 +190,8 @@ internal fun HomeScreen(
                         Modifier.padding(top = 24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 LazyVerticalGrid(
-                    columns = GridCells.Adaptive(140.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    columns = GridCells.Adaptive(140.dp), modifier = Modifier.nestedScroll(headerScroll),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(bottom = 98.dp),
                 ) {
                     if (pinned.isNotEmpty()) {

@@ -17,9 +17,12 @@ import androidx.activity.viewModels
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -41,6 +44,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
@@ -56,6 +60,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.IntentCompat
@@ -159,6 +164,10 @@ private fun WalletApp(model: WalletModel) {
     val snacks = remember { SnackbarHostState() }
     val homeState = rememberSaveableStateHolder()
     val homePager = rememberPagerState(initialPage = if (model.showCashback) 1 else 0) { 2 }
+    val onCards = model.screen == Screen.HOME && (!model.cashbackEnabled || homePager.currentPage == 0)
+    val headerScrollThreshold = with(LocalDensity.current) { 24.dp.toPx() }
+    val headerScroll = remember(onCards, headerScrollThreshold) { CardsHeaderScroll(headerScrollThreshold) }
+    val headerVisible = !onCards || headerScroll.expanded
     val scope = rememberCoroutineScope()
     var discardScan by rememberSaveable { mutableStateOf(false) }
     var sharingCardId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -307,51 +316,53 @@ private fun WalletApp(model: WalletModel) {
 
     Scaffold(
         topBar = {
-            Column {
-                TopAppBar(
-                    title = {
-                        if (model.screen == Screen.HOME) {
-                            WalletBrand()
-                        } else {
-                            Text(
-                                when (model.screen) {
-                                    Screen.HOME -> "Карман"
-                                    Screen.DETAIL -> "Карта"
-                                    Screen.EDIT -> if (model.current?.id == model.draft?.id && model.draft != null)
-                                        "Редактирование" else "Новая карта"
-                                    Screen.TRANSFER -> "Данные и настройки"
-                                    Screen.UPDATES -> "Обновления"
-                                    Screen.SCAN -> "Перенос карт"
-                                    Screen.APPLE_WALLET -> "Подпись Apple Wallet"
-                                    Screen.SYNC -> "Синхронизация"
-                                },
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                        }
-                    },
-                    navigationIcon = {
-                        if (model.screen != Screen.HOME) {
-                            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад") }
-                        }
-                    },
-                    actions = {
-                        if (model.screen == Screen.HOME) {
-                            IconButton(enabled = !model.busy, onClick = { model.screen = Screen.TRANSFER }) {
-                                Icon(Icons.Default.Settings, "Данные и настройки")
+            Column(Modifier.windowInsetsPadding(TopAppBarDefaults.windowInsets.only(WindowInsetsSides.Top))) {
+                WalletHeaderVisibility(headerVisible) {
+                    TopAppBar(
+                        title = {
+                            if (model.screen == Screen.HOME) {
+                                WalletBrand()
+                            } else {
+                                Text(
+                                    when (model.screen) {
+                                        Screen.HOME -> "Карман"
+                                        Screen.DETAIL -> "Карта"
+                                        Screen.EDIT -> if (model.current?.id == model.draft?.id && model.draft != null)
+                                            "Редактирование" else "Новая карта"
+                                        Screen.TRANSFER -> "Данные и настройки"
+                                        Screen.UPDATES -> "Обновления"
+                                        Screen.SCAN -> "Перенос карт"
+                                        Screen.APPLE_WALLET -> "Подпись Apple Wallet"
+                                        Screen.SYNC -> "Синхронизация"
+                                    },
+                                    fontWeight = FontWeight.SemiBold,
+                                )
                             }
-                        }
-                        if (model.screen == Screen.DETAIL && model.current != null) {
-                            val pinned = model.current?.pinned == true
-                            IconButton(enabled = !model.busy, onClick = { model.current?.let(model::pin) }) {
-                                Icon(Icons.Default.Star, if (pinned) "Открепить карту" else "Закрепить карту",
-                                    tint = if (pinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                        },
+                        navigationIcon = {
+                            if (model.screen != Screen.HOME) {
+                                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад") }
                             }
-                            IconButton(enabled = !model.busy, onClick = { sharingCardId = model.current?.id }) {
-                                Icon(Icons.Default.Share, "Поделиться картой")
+                        },
+                        actions = {
+                            if (model.screen == Screen.HOME) {
+                                IconButton(enabled = !model.busy, onClick = { model.screen = Screen.TRANSFER }) {
+                                    Icon(Icons.Default.Settings, "Данные и настройки")
+                                }
                             }
-                        }
-                    },
-                )
+                            if (model.screen == Screen.DETAIL && model.current != null) {
+                                val pinned = model.current?.pinned == true
+                                IconButton(enabled = !model.busy, onClick = { model.current?.let(model::pin) }) {
+                                    Icon(Icons.Default.Star, if (pinned) "Открепить карту" else "Закрепить карту",
+                                        tint = if (pinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                IconButton(enabled = !model.busy, onClick = { sharingCardId = model.current?.id }) {
+                                    Icon(Icons.Default.Share, "Поделиться картой")
+                                }
+                            }
+                        },
+                    )
+                }
                 if (model.screen == Screen.HOME) {
                     model.available?.let { release ->
                         UpdateBanner(release, enabled = !model.busy) {
@@ -372,14 +383,14 @@ private fun WalletApp(model: WalletModel) {
                     val cards: @Composable () -> Unit = {
                         homeState.SaveableStateProvider("cards") {
                             HomeScreen(
-                                model, showHeading = !model.cashbackEnabled, openFiles = openFiles,
+                                model, headerScroll, showHeading = !model.cashbackEnabled, openFiles = openFiles,
                                 openMigration = { model.screen = Screen.TRANSFER },
                                 scan = { model.edit(null); startScan() },
                             )
                         }
                     }
                     if (model.cashbackEnabled) {
-                        WalletHomePager(homePager, cards) {
+                        WalletHomePager(homePager, headerVisible, cards) {
                             homeState.SaveableStateProvider("cashback") { CashbackScreen(model) }
                         }
                     } else cards()

@@ -58,7 +58,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -83,7 +82,7 @@ private val FullDate = DateTimeFormatter.ofPattern("dd.MM.yyyy", Russian)
 
 @Composable
 @OptIn(ExperimentalMaterial3Api::class)
-internal fun CashbackScreen(model: WalletModel, headerScroll: WalletHeaderScroll) {
+internal fun CashbackScreen(model: WalletModel) {
     var monthValue by rememberSaveable { mutableStateOf(YearMonth.now().toString()) }
     var byBank by rememberSaveable { mutableStateOf(false) }
     var toggled by rememberSaveable(monthValue, byBank) { mutableStateOf(arrayListOf<String>()) }
@@ -108,10 +107,9 @@ internal fun CashbackScreen(model: WalletModel, headerScroll: WalletHeaderScroll
     LaunchedEffect(offers, model.busy, model.cashbackLoadError) {
         if (offers == null && !model.busy && !model.cashbackLoadError) model.loadCashback()
     }
-    LaunchedEffect(headerScroll, month, byBank, showPromos) { headerScroll.expand() }
 
     Box(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize().padding(horizontal = 20.dp).nestedScroll(headerScroll)) {
+        Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
             Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = { monthValue = month.minusMonths(1).toString() }) {

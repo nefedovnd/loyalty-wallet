@@ -3,8 +3,9 @@
     android:minWidth="190dp"
     android:minHeight="144dp"
     android:minResizeWidth="150dp"
+    android:minResizeHeight="116dp"
     android:previewImage="@drawable/ic_wallet"
-    android:resizeMode="horizontal"
+    android:resizeMode="horizontal|vertical"
     android:targetCellWidth="3"
     android:targetCellHeight="2"
     android:widgetCategory="home_screen" />

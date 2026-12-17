@@ -236,7 +236,7 @@ internal fun DetailScreen(model: WalletModel, card: WalletCard) {
         }
         if (card.note.isNotBlank()) {
             Text("Примечание", style = MaterialTheme.typography.titleMedium)
-            Text(card.note, style = MaterialTheme.typography.bodyLarge)
+            CardNoteText(card.note) { model.notice = "Не удалось открыть ссылку" }
         }
         HorizontalDivider()
         TextButton(onClick = { delete = true }, enabled = !model.busy) {

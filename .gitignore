@@ -1,6 +1,7 @@
 .gradle/
 .kotlin/
 .idea/
+.codex-attachments/
 **/build/
 local.properties
 dist/

@@ -48,6 +48,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -151,6 +152,7 @@ private fun WalletTheme(dark: Boolean, content: @Composable () -> Unit) {
 private fun WalletApp(model: WalletModel) {
     val context = LocalContext.current
     val snacks = remember { SnackbarHostState() }
+    val homeState = rememberSaveableStateHolder()
     var discardScan by rememberSaveable { mutableStateOf(false) }
     var sharingCardId by rememberSaveable { mutableStateOf<String?>(null) }
     var photoSide by rememberSaveable { mutableStateOf<Boolean?>(null) }
@@ -261,7 +263,7 @@ private fun WalletApp(model: WalletModel) {
     val onBack: () -> Unit = {
         if (!model.busy) {
             when (model.screen) {
-                Screen.HOME -> Unit
+                Screen.HOME -> model.selectCashback(false)
                 Screen.DETAIL, Screen.TRANSFER -> model.screen = Screen.HOME
                 Screen.UPDATES -> model.screen = if (updatesFromHome) Screen.HOME else Screen.TRANSFER
                 Screen.APPLE_WALLET, Screen.SYNC -> model.screen = Screen.TRANSFER
@@ -270,7 +272,7 @@ private fun WalletApp(model: WalletModel) {
             }
         }
     }
-    BackHandler(model.screen != Screen.HOME, onBack = onBack)
+    BackHandler(model.screen != Screen.HOME || model.showCashback, onBack = onBack)
     LaunchedEffect(model.notice) {
         val message = model.notice ?: return@LaunchedEffect
         snacks.showSnackbar(message, withDismissAction = true)
@@ -352,11 +354,24 @@ private fun WalletApp(model: WalletModel) {
     ) { insets ->
         Box(Modifier.fillMaxSize().padding(insets)) {
             when (model.screen) {
-                Screen.HOME -> HomeScreen(
-                    model, openFiles = openFiles,
-                    openMigration = { model.screen = Screen.TRANSFER },
-                    scan = { model.edit(null); startScan() },
-                )
+                Screen.HOME -> Column(Modifier.fillMaxSize()) {
+                    if (model.cashbackEnabled) {
+                        WalletHomeTabs(model.showCashback, model::selectCashback)
+                    }
+                    Box(Modifier.weight(1f)) {
+                        if (model.showCashback) {
+                            homeState.SaveableStateProvider("cashback") { CashbackScreen(model) }
+                        } else {
+                            homeState.SaveableStateProvider("cards") {
+                                HomeScreen(
+                                    model, showHeading = !model.cashbackEnabled, openFiles = openFiles,
+                                    openMigration = { model.screen = Screen.TRANSFER },
+                                    scan = { model.edit(null); startScan() },
+                                )
+                            }
+                        }
+                    }
+                }
                 Screen.DETAIL -> model.current?.let { card -> DetailScreen(model, card) }
                 Screen.EDIT -> model.draft?.let { card ->
                     EditScreen(model, card, { photoSide = true }, { photoSide = false }, startScan) {
@@ -369,6 +384,8 @@ private fun WalletApp(model: WalletModel) {
                     enabled = !model.busy && !model.loadError,
                     themeMode = model.themeMode,
                     selectTheme = model::setTheme,
+                    cashbackEnabled = model.cashbackEnabled,
+                    enableCashback = model::enableCashback,
                     sync = { model.screen = Screen.SYNC },
                     screenshots = { screenshots.launch(requestImages()) },
                     import = openFiles,

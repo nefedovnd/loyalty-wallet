@@ -15,6 +15,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -30,6 +31,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -67,6 +69,7 @@ internal fun ActionRow(title: String, description: String, enabled: Boolean = tr
 @Composable
 internal fun TransferScreen(
     canExport: Boolean, enabled: Boolean, themeMode: ThemeMode, selectTheme: (ThemeMode) -> Unit, sync: () -> Unit,
+    cashbackEnabled: Boolean, enableCashback: (Boolean) -> Unit,
     screenshots: () -> Unit, import: () -> Unit, backup: () -> Unit,
     csv: () -> Unit, updates: () -> Unit, appleWallet: () -> Unit, addWidget: () -> Unit,
 ) {
@@ -76,6 +79,20 @@ internal fun TransferScreen(
         verticalArrangement = Arrangement.spacedBy(13.dp),
     ) {
         ActionRow("Тема оформления", themeMode.label) { choosingTheme = true }
+        Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
+            Row(
+                Modifier.fillMaxWidth().toggleable(cashbackEnabled, role = Role.Switch, onValueChange = enableCashback)
+                    .padding(15.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text("Кешбэк на месяц", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Text("Показывать раздел на главном экране", style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Switch(checked = cashbackEnabled, onCheckedChange = null)
+            }
+        }
         ActionRow("Синхронизация карт", "Между телефонами по Wi-Fi", enabled, sync)
         HorizontalDivider()
         Text("Импорт", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)

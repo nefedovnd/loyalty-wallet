@@ -86,7 +86,9 @@ import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun HomeScreen(model: WalletModel, openFiles: () -> Unit, openMigration: () -> Unit, scan: () -> Unit) {
+internal fun HomeScreen(
+    model: WalletModel, showHeading: Boolean, openFiles: () -> Unit, openMigration: () -> Unit, scan: () -> Unit,
+) {
     var query by rememberSaveable { mutableStateOf("") }
     var favorites by rememberSaveable { mutableStateOf(false) }
     var add by rememberSaveable { mutableStateOf(false) }
@@ -119,7 +121,7 @@ internal fun HomeScreen(model: WalletModel, openFiles: () -> Unit, openMigration
                 Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 22.dp, end = 22.dp, bottom = 100.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                Text("Мои карты", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.SemiBold)
+                if (showHeading) Text("Мои карты", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.SemiBold)
                 if (!model.busy) {
                     Box(
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(32.dp)).background(
@@ -139,8 +141,10 @@ internal fun HomeScreen(model: WalletModel, openFiles: () -> Unit, openMigration
                 }
             }
             else -> Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
-                Text("Мои карты", Modifier.padding(bottom = 14.dp), style = MaterialTheme.typography.displaySmall,
-                    fontWeight = FontWeight.SemiBold)
+                if (showHeading) {
+                    Text("Мои карты", Modifier.padding(bottom = 14.dp), style = MaterialTheme.typography.displaySmall,
+                        fontWeight = FontWeight.SemiBold)
+                }
                 OutlinedTextField(
                     query, { query = it }, Modifier.fillMaxWidth(), placeholder = { Text("Найти карту") },
                     singleLine = true, shape = RoundedCornerShape(26.dp),

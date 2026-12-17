@@ -35,6 +35,7 @@ internal class WalletModel(app: Application) : AndroidViewModel(app) {
     val appleWallet = AppleWalletSigning(app)
     private val sharing = CardSharing(app, files, store, appleWallet)
     private val localSync = LocalSync(app, store)
+    private val cashbackStore = CashbackStore(app)
     private var cardState by mutableStateOf(CardSyncState())
     private var syncSession: SyncSession? = null
     val updates = Updates(app)
@@ -53,6 +54,14 @@ internal class WalletModel(app: Application) : AndroidViewModel(app) {
     var themeMode by mutableStateOf(
         ThemeMode.entries.firstOrNull { it.name == preferences.getString("theme_mode", null) } ?: ThemeMode.SYSTEM,
     )
+        private set
+    var cashbackEnabled by mutableStateOf(preferences.getBoolean("cashback_enabled", false))
+        private set
+    var showCashback by mutableStateOf(false)
+        private set
+    var cashbackOffers by mutableStateOf<List<CashbackOffer>?>(null)
+        private set
+    var cashbackLoadError by mutableStateOf(false)
         private set
     val syncConflicts get() = cardState.conflicts
     var syncPeer by mutableStateOf(localSync.peer())
@@ -115,6 +124,7 @@ internal class WalletModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun showCard(card: WalletCard) {
+        showCashback = false
         selected = card.id
         screen = Screen.DETAIL
     }
@@ -127,6 +137,38 @@ internal class WalletModel(app: Application) : AndroidViewModel(app) {
     fun setTheme(mode: ThemeMode) {
         themeMode = mode
         preferences.edit().putString("theme_mode", mode.name).apply()
+    }
+
+    fun enableCashback(enabled: Boolean) {
+        cashbackEnabled = enabled
+        if (!enabled) showCashback = false
+        preferences.edit().putBoolean("cashback_enabled", enabled).apply()
+    }
+
+    fun selectCashback(selected: Boolean) {
+        showCashback = selected && cashbackEnabled
+    }
+
+    fun loadCashback() = task(onError = { cashbackLoadError = true }) {
+        cashbackOffers = io(cashbackStore::load)
+        cashbackLoadError = false
+    }
+
+    fun saveCashback(offer: CashbackOffer, onSaved: () -> Unit) = task {
+        val current = checkNotNull(cashbackOffers)
+        val existing = current.indexOfFirst { it.id == offer.id }
+        val next = current.toMutableList()
+        if (existing < 0) next.add(offer) else next[existing] = offer
+        io { cashbackStore.save(next) }
+        cashbackOffers = next
+        onSaved()
+    }
+
+    fun deleteCashback(id: String, onSaved: () -> Unit) = task {
+        val next = checkNotNull(cashbackOffers).filterNot { it.id == id }
+        io { cashbackStore.save(next) }
+        cashbackOffers = next
+        onSaved()
     }
 
     fun showSyncQr() = runSync("Подготовка QR-кода…") { session, state ->
@@ -358,6 +400,7 @@ internal class WalletModel(app: Application) : AndroidViewModel(app) {
             val now = System.currentTimeMillis()
             persist(added.map { if (it.createdAt == 0L) it.copy(createdAt = now) else it } + cards)
         }
+        showCashback = false
         screen = Screen.HOME
         val skipped = imported.sumOf { it.cards.size } - added.size
         notice = if (skipped > 0) "Добавлено: ${added.size}. Повторы: $skipped." else "Добавлено карт: ${added.size}"

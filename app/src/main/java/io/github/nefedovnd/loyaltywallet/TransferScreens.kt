@@ -1,0 +1,174 @@
+package io.github.nefedovnd.loyaltywallet
+
+import android.content.Intent
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
+
+@Composable
+internal fun ActionRow(title: String, description: String, enabled: Boolean = true, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick, enabled = enabled, shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+    ) {
+        Row(Modifier.fillMaxWidth().padding(15.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text(description, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Icon(Icons.AutoMirrored.Filled.ArrowForward, null, tint = MaterialTheme.colorScheme.primary)
+        }
+    }
+}
+
+@Composable
+internal fun TransferScreen(
+    canExport: Boolean, enabled: Boolean, screenshots: () -> Unit, import: () -> Unit, backup: () -> Unit,
+    csv: () -> Unit, updates: () -> Unit,
+) {
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(13.dp),
+    ) {
+        Text("Импорт", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+        ActionRow("Из mobile-pocket", "Откройте карты в mobile-pocket, сделайте скриншоты с кодами и выберите их здесь.",
+            enabled, screenshots)
+        ActionRow("Из файла", "Apple Wallet (.pkpass, .pkpasses), ZIP-копия, CSV или JSON", enabled, import)
+        HorizontalDivider()
+        Text("Экспорт", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+        ActionRow("Резервная копия ZIP", "Включает изображения, номера, примечания и избранное", canExport, backup)
+        ActionRow("Таблица CSV", "Названия, номера, форматы и примечания", canExport, csv)
+        HorizontalDivider()
+        ActionRow("Обновления приложения", "Текущая версия ${BuildConfig.VERSION_NAME} · GitHub", onClick = updates)
+    }
+}
+
+@Composable
+internal fun ScanScreen(model: WalletModel) {
+    LazyColumn(
+        Modifier.fillMaxSize().padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 26.dp),
+    ) {
+        item {
+            Text("Карты со скриншотов", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+            Text("Откройте каждую карту, проверьте код и укажите своё название.",
+                Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (model.scanFailures > 0) Text("Не удалось открыть изображений: ${model.scanFailures}",
+                Modifier.padding(top = 6.dp), color = MaterialTheme.colorScheme.error)
+        }
+        items(model.scans, key = WalletCard::id) { card ->
+            Surface(
+                onClick = { model.edit(card, Screen.SCAN) }, enabled = !model.busy,
+                shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerLow,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(Modifier.padding(10.dp), horizontalArrangement = Arrangement.spacedBy(13.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    CardArt(card, model.store, Modifier.weight(.32f).height(96.dp), back = true, thumbnail = true)
+                    Column(Modifier.weight(.68f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Text(if (card.value.isEmpty()) "Код не распознан" else card.type.label,
+                            style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        Text(card.value.take(90).ifEmpty { "Введите номер вручную или сохраните изображение." },
+                            style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun UpdateScreen(model: WalletModel, install: () -> Unit) {
+    val context = LocalContext.current
+    var token by remember { mutableStateOf("") }
+    var replacing by remember { mutableStateOf(false) }
+    LaunchedEffect(model.configured, model.updateStatus) {
+        if (model.configured && model.updateStatus == "GitHub подключён") {
+            token = ""
+            replacing = false
+        }
+    }
+
+    Column(
+        Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 26.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Text("Версия ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
+        Text("Новые версии загружаются из закрытого репозитория ${BuildConfig.RELEASE_REPO}.",
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (!model.configured || replacing) {
+            Text("Создайте fine-grained token в GitHub. Выберите только loyalty-wallet и разрешение Contents: Read-only.")
+            TextButton(onClick = {
+                val url = "https://github.com/settings/personal-access-tokens/new?name=Karman%20Android&contents=read"
+                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri())) }
+                    .onFailure { model.notice = "Не удалось открыть настройки GitHub." }
+            }) { Text("Открыть настройки токенов GitHub") }
+            OutlinedTextField(
+                token, { token = it.take(300) }, modifier = Modifier.fillMaxWidth(), singleLine = true,
+                visualTransformation = PasswordVisualTransformation(), label = { Text("Токен GitHub") },
+                enabled = !model.busy,
+            )
+            Button(onClick = { model.configureUpdates(token) }, enabled = token.isNotBlank() && !model.busy) { Text("Подключить GitHub") }
+        }
+        if (model.configured && !replacing) {
+            Button(onClick = model::checkUpdates, enabled = !model.busy) { Text("Проверить обновления") }
+            val release = model.available
+            if (release != null) {
+                Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                        Text("Версия ${release.version}", style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.SemiBold)
+                        if (release.notes.isNotBlank()) Text(release.notes, style = MaterialTheme.typography.bodyMedium)
+                        if (model.apk == null) {
+                            FilledTonalButton(onClick = { model.downloadUpdate(release) }, enabled = !model.busy) {
+                                Text("Скачать обновление")
+                            }
+                        } else {
+                            FilledTonalButton(onClick = install, enabled = !model.busy) { Text("Установить обновление") }
+                        }
+                    }
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                TextButton(onClick = { replacing = true }, enabled = !model.busy) { Text("Заменить токен") }
+                TextButton(onClick = model::disconnectUpdates, enabled = !model.busy) { Text("Отключить GitHub") }
+            }
+        }
+        if (model.updateStatus.isNotBlank()) Text(model.updateStatus, color = MaterialTheme.colorScheme.primary)
+    }
+}

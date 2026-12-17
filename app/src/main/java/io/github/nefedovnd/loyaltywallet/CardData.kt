@@ -63,6 +63,10 @@ internal data class WalletCard(
     val favorite: Boolean = false,
     val frontFrame: PhotoFrame = PhotoFrame(),
     val backFrame: PhotoFrame = PhotoFrame(),
+    val pinned: Boolean = false,
+    val category: String = "",
+    val createdAt: Long = 0L,
+    val lastOpenedAt: Long = 0L,
 ) {
     val hasBarcode get() = value.isNotEmpty() && type.format != null
     fun photoFrame(backSide: Boolean) = if (backSide) backFrame else frontFrame
@@ -74,6 +78,8 @@ internal data class WalletCard(
         .put("favorite", favorite)
         .put("frontFrame", frontFrame.takeUnless { it == PhotoFrame() }?.json())
         .put("backFrame", backFrame.takeUnless { it == PhotoFrame() }?.json())
+        .put("pinned", pinned).put("category", category)
+        .put("createdAt", createdAt).put("lastOpenedAt", lastOpenedAt)
 
     companion object {
         fun fromJson(json: JSONObject): WalletCard {
@@ -93,6 +99,10 @@ internal data class WalletCard(
                 favorite = json.optBoolean("favorite"),
                 frontFrame = PhotoFrame.read(json.optJSONObject("frontFrame")),
                 backFrame = PhotoFrame.read(json.optJSONObject("backFrame")),
+                pinned = json.optBoolean("pinned"),
+                category = json.optString("category").trim().take(50),
+                createdAt = json.optLong("createdAt").coerceAtLeast(0L),
+                lastOpenedAt = json.optLong("lastOpenedAt").coerceAtLeast(0L),
             )
         }
 

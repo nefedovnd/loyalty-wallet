@@ -47,9 +47,9 @@ internal class CardFiles(private val context: Context, private val store: Wallet
 
     fun csv(uri: Uri, cards: List<WalletCard>) {
         store.output(uri).bufferedWriter(Charsets.UTF_8).use { writer ->
-            writer.write("\uFEFFname,number,format,note,charset,caption,karman_escape_v1\r\n")
+            writer.write("\uFEFFname,number,format,note,charset,caption,category,karman_escape_v1\r\n")
             for (card in cards) {
-                writer.write(listOf(card.name, card.value, card.type.name, card.note, card.charset, card.caption)
+                writer.write(listOf(card.name, card.value, card.type.name, card.note, card.charset, card.caption, card.category)
                     .joinToString(",") { field -> "\"" + csvSafe(field).replace("\"", "\"\"") + "\"" })
                 writer.write(",1\r\n")
             }
@@ -160,6 +160,12 @@ internal class CardFiles(private val context: Context, private val store: Wallet
 }
 
 internal fun passCard(pass: JSONObject): WalletCard {
+    val original = pass.optJSONObject("userInfo")?.optJSONObject("karman")
+    if (original?.optInt("schema") == 1) {
+        return migrationCard(JSONObject(original.toString()).put("name",
+            pass.firstText("logoText", "organizationName", "description").ifBlank { "Карта Apple Wallet" }))
+            ?: error("В файле Apple Wallet отсутствуют данные карты.")
+    }
     val candidateList = pass.optJSONArray("barcodes")
     val allCodes = buildList {
         if (candidateList != null) {
@@ -223,6 +229,7 @@ internal fun migrationCard(json: JSONObject): WalletCard? {
         type = renderableType(CodeType.named(format) ?: CodeType.NUMBER, value, charset),
         charset = charset,
         caption = json.firstText("caption", "altText").take(500),
+        category = json.firstText("category", "категория").trim().take(50),
     )
 }
 

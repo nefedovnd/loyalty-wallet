@@ -51,6 +51,8 @@ dependencies {
     implementation("androidx.compose.material:material-icons-core:1.7.8")
     implementation("androidx.compose.material3:material3")
     implementation("com.google.zxing:core:3.5.4")
+    implementation("com.journeyapps:zxing-android-embedded:4.3.0")
+    implementation("org.bouncycastle:bcpkix-jdk18on:1.83")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20251224")
 }

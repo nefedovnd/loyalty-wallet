@@ -61,6 +61,15 @@ internal class WalletStore(private val context: Context) {
         }
     }
 
+    fun recognize(uri: Uri): ScannedCode? = open(uri).use { input ->
+        val bitmap = decode(readLimited(input, 32 * MIB), 2600)
+        try {
+            scanCode(bitmap)
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
     fun storeImage(bytes: ByteArray): String {
         val bitmap = decode(bytes, 2400)
         return try {

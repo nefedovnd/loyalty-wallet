@@ -1,6 +1,8 @@
 package io.github.nefedovnd.loyaltywallet
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -17,10 +19,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -49,6 +54,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.IntentCompat
+import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
+import java.io.File
 
 class MainActivity : ComponentActivity() {
     private val model by viewModels<WalletModel>()
@@ -67,6 +77,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun receive(intent: Intent) {
+        if (intent.action == CardWidget.OPEN_CODE) {
+            intent.getStringExtra(CardWidget.CARD_ID)?.let(model::requestCard)
+            return
+        }
         val uris = when (intent.action) {
             Intent.ACTION_VIEW -> listOfNotNull(intent.data)
             Intent.ACTION_SEND -> listOfNotNull(IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java))
@@ -115,11 +129,74 @@ private fun WalletApp(model: WalletModel) {
     val snacks = remember { SnackbarHostState() }
     var discardScan by rememberSaveable { mutableStateOf(false) }
     var sharingCardId by rememberSaveable { mutableStateOf<String?>(null) }
+    var photoSide by rememberSaveable { mutableStateOf<Boolean?>(null) }
+    var captureSide by rememberSaveable { mutableStateOf<Boolean?>(null) }
+    var captureFile by rememberSaveable { mutableStateOf<String?>(null) }
+    var captureCardId by rememberSaveable { mutableStateOf<String?>(null) }
+    var scanCardId by rememberSaveable { mutableStateOf<String?>(null) }
+    val photoDirectory = remember(context) { File(context.cacheDir, "card-camera") }
     val pickFront = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         uri?.let { model.photo(it, front = true) }
     }
     val pickBack = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         uri?.let { model.photo(it, front = false) }
+    }
+    val pickCode = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        uri?.let { model.scanImage(it, scanCardId) }
+        scanCardId = null
+    }
+    val scanCode = rememberLauncherForActivityResult(ScanContract()) { scan ->
+        val code = scan.contents
+        val type = scan.formatName?.let(CodeType::named)
+        if (code != null && type != null && code.isNotEmpty() && code.length <= 4096) {
+            model.setScannedCode(ScannedCode(code, type), scanCardId)
+        } else if (code != null) {
+            model.notice = "Формат или длина кода не поддерживаются."
+        }
+        scanCardId = null
+    }
+    val takePhoto = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { success ->
+        val name = captureFile
+        val side = captureSide
+        val cardId = captureCardId
+        captureFile = null
+        captureSide = null
+        captureCardId = null
+        if (name != null) {
+            val file = File(photoDirectory, name)
+            if (success && side != null && model.draft?.id == cardId) {
+                val uri = FileProvider.getUriForFile(context, "${context.packageName}.camera-files", file)
+                model.photo(uri, front = side, temporaryCapture = file)
+            } else {
+                file.delete()
+            }
+        }
+    }
+    val launchCamera = {
+        runCatching {
+            check(photoDirectory.isDirectory || photoDirectory.mkdirs())
+            photoDirectory.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 86_400_000L }
+                ?.forEach { it.delete() }
+            val file = File.createTempFile("photo-", ".jpg", photoDirectory)
+            captureFile = file.name
+            takePhoto.launch(FileProvider.getUriForFile(context, "${context.packageName}.camera-files", file))
+        }.onFailure {
+            captureFile?.let { File(photoDirectory, it).delete() }
+            captureFile = null
+            captureSide = null
+            captureCardId = null
+            model.notice = "Камера недоступна."
+        }
+        Unit
+    }
+    val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
+        if (allowed && captureCardId == model.draft?.id && captureSide != null) {
+            launchCamera()
+        } else {
+            captureSide = null
+            captureCardId = null
+            if (!allowed) model.notice = "Разрешите «Карману» доступ к камере в настройках Android."
+        }
     }
     val screenshots = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(50)) {
         if (it.isNotEmpty()) model.readScreenshots(it)
@@ -141,13 +218,21 @@ private fun WalletApp(model: WalletModel) {
         }
     }
     val requestImages = { PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly) }
+    val startScan: () -> Unit = {
+        scanCardId = model.draft?.id
+        runCatching {
+            scanCode.launch(ScanOptions().setCaptureActivity(CardScannerActivity::class.java)
+                .setOrientationLocked(true).setPrompt("Наведите камеру на QR-код или штрихкод")
+                .setBeepEnabled(false))
+        }.onFailure { model.notice = "Сканер камеры недоступен." }
+    }
     val openFiles = { import.launch(arrayOf("*/*")) }
     val onBack: () -> Unit = {
         if (!model.busy) {
             when (model.screen) {
                 Screen.HOME -> Unit
                 Screen.DETAIL, Screen.TRANSFER -> model.screen = Screen.HOME
-                Screen.UPDATES -> model.screen = Screen.TRANSFER
+                Screen.UPDATES, Screen.APPLE_WALLET -> model.screen = Screen.TRANSFER
                 Screen.EDIT -> model.closeEditor()
                 Screen.SCAN -> discardScan = true
             }
@@ -161,6 +246,9 @@ private fun WalletApp(model: WalletModel) {
     }
     LaunchedEffect(model.busy, model.requests, model.screen) {
         if (model.screen != Screen.EDIT && model.screen != Screen.SCAN) model.takeRequest()
+    }
+    LaunchedEffect(model.busy, model.requestedCard) {
+        if (!model.busy) model.openRequestedCard()
     }
     LaunchedEffect(model.pendingShare) {
         val intent = model.pendingShare ?: return@LaunchedEffect
@@ -186,6 +274,7 @@ private fun WalletApp(model: WalletModel) {
                                     Screen.TRANSFER -> "Данные и настройки"
                                     Screen.UPDATES -> "Обновления"
                                     Screen.SCAN -> "Перенос карт"
+                                    Screen.APPLE_WALLET -> "Подпись Apple Wallet"
                                 },
                                 fontWeight = FontWeight.SemiBold,
                             )
@@ -203,6 +292,11 @@ private fun WalletApp(model: WalletModel) {
                             }
                         }
                         if (model.screen == Screen.DETAIL && model.current != null) {
+                            val pinned = model.current?.pinned == true
+                            IconButton(enabled = !model.busy, onClick = { model.current?.let(model::pin) }) {
+                                Icon(Icons.Default.Star, if (pinned) "Открепить карту" else "Закрепить карту",
+                                    tint = if (pinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
                             IconButton(enabled = !model.busy, onClick = { sharingCardId = model.current?.id }) {
                                 Icon(Icons.Default.Share, "Поделиться картой")
                             }
@@ -220,10 +314,14 @@ private fun WalletApp(model: WalletModel) {
                 Screen.HOME -> HomeScreen(
                     model, openFiles = openFiles,
                     openMigration = { model.screen = Screen.TRANSFER },
+                    scan = { model.edit(null); startScan() },
                 )
                 Screen.DETAIL -> model.current?.let { card -> DetailScreen(model, card) }
                 Screen.EDIT -> model.draft?.let { card ->
-                    EditScreen(model, card, { pickFront.launch(requestImages()) }, { pickBack.launch(requestImages()) })
+                    EditScreen(model, card, { photoSide = true }, { photoSide = false }, startScan) {
+                        scanCardId = card.id
+                        pickCode.launch(requestImages())
+                    }
                 }
                 Screen.TRANSFER -> TransferScreen(
                     canExport = model.cards.isNotEmpty() && !model.busy,
@@ -233,7 +331,14 @@ private fun WalletApp(model: WalletModel) {
                     backup = { backup.launch("karman-backup.zip") },
                     csv = { csv.launch("karman-cards.csv") },
                     updates = { model.screen = Screen.UPDATES },
+                    appleWallet = { model.screen = Screen.APPLE_WALLET },
+                    addWidget = {
+                        if (!runCatching { CardWidget.requestPin(context) }.getOrDefault(false)) {
+                            model.notice = "Добавьте «Карман» через меню виджетов главного экрана."
+                        }
+                    },
                 )
+                Screen.APPLE_WALLET -> AppleWalletScreen(model)
                 Screen.UPDATES -> UpdateScreen(model) {
                     val apk = model.apk ?: return@UpdateScreen
                     runCatching {
@@ -250,9 +355,31 @@ private fun WalletApp(model: WalletModel) {
     }
     val cardToShare = model.current?.takeIf { model.screen == Screen.DETAIL && it.id == sharingCardId }
     if (cardToShare != null) {
-        CardShareSheet(cardToShare, dismiss = { sharingCardId = null }) { format ->
+        CardShareSheet(cardToShare, model.appleSigningName != null, dismiss = { sharingCardId = null }) { format ->
             sharingCardId = null
             model.share(cardToShare, format)
+        }
+    }
+    val choosingSide = photoSide
+    if (choosingSide != null && model.screen == Screen.EDIT) {
+        ModalBottomSheet(onDismissRequest = { photoSide = null }) {
+            Column(Modifier.fillMaxWidth().padding(start = 22.dp, end = 22.dp, bottom = 22.dp)) {
+                Text(if (choosingSide) "Лицевая сторона" else "Оборотная сторона", style = MaterialTheme.typography.headlineSmall)
+                ActionRow("Выбрать из галереи", "Добавить готовое изображение") {
+                    photoSide = null
+                    if (choosingSide) pickFront.launch(requestImages()) else pickBack.launch(requestImages())
+                }
+                ActionRow("Сфотографировать", "Открыть камеру телефона") {
+                    photoSide = null
+                    captureSide = choosingSide
+                    captureCardId = model.draft?.id
+                    if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+                        launchCamera()
+                    } else {
+                        cameraPermission.launch(Manifest.permission.CAMERA)
+                    }
+                }
+            }
         }
     }
     if (discardScan) AlertDialog(
@@ -266,9 +393,9 @@ private fun WalletApp(model: WalletModel) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun CardShareSheet(card: WalletCard, dismiss: () -> Unit, share: (CardShareFormat) -> Unit) {
+private fun CardShareSheet(card: WalletCard, signed: Boolean, dismiss: () -> Unit, share: (CardShareFormat) -> Unit) {
     ModalBottomSheet(onDismissRequest = dismiss) {
-        Column(Modifier.fillMaxWidth().padding(start = 22.dp, end = 22.dp, bottom = 24.dp)) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 22.dp, end = 22.dp, bottom = 24.dp)) {
             Text("Поделиться картой", Modifier.padding(bottom = 10.dp), style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.SemiBold)
             ActionRow("Файл карты ZIP", "Для импорта в «Карман». Включает обе стороны и примечание.") {
@@ -278,6 +405,12 @@ private fun CardShareSheet(card: WalletCard, dismiss: () -> Unit, share: (CardSh
                 ActionRow(if (card.hasBarcode) "Код картинкой" else "Фото карты", "Можно открыть в любом приложении для изображений.") {
                     share(CardShareFormat.IMAGE)
                 }
+            }
+            ActionRow("Файл .pkpass", if (signed) "С подписью для Apple Wallet" else "Без подписи · для «Кармана» и совместимых приложений") {
+                share(CardShareFormat.PKPASS)
+            }
+            ActionRow("Файл .pkgpass", "Та же структура пропуска с альтернативным расширением") {
+                share(CardShareFormat.PKGPASS)
             }
         }
     }

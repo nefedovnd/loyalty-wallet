@@ -18,7 +18,10 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items as rowItems
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
@@ -32,6 +35,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -50,11 +54,13 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -75,16 +81,33 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
+import java.text.Collator
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun HomeScreen(model: WalletModel, openFiles: () -> Unit, openMigration: () -> Unit) {
+internal fun HomeScreen(model: WalletModel, openFiles: () -> Unit, openMigration: () -> Unit, scan: () -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
     var favorites by rememberSaveable { mutableStateOf(false) }
     var add by rememberSaveable { mutableStateOf(false) }
-    val visible = model.cards.filter { card ->
-        (!favorites || card.favorite) && listOf(card.name, card.value, card.caption, card.note).any { it.contains(query.trim(), true) }
+    var category by rememberSaveable { mutableStateOf<String?>(null) }
+    var choosingSort by rememberSaveable { mutableStateOf(false) }
+    val categories = model.categories
+    val activeCategory = category?.takeIf { it in categories }
+    val collator = Collator.getInstance(Locale.getDefault())
+    val filtered = model.cards.filter { card ->
+        (!favorites || card.favorite) && (activeCategory == null || card.category.equals(activeCategory, true)) &&
+            listOf(card.name, card.value, card.caption, card.note, card.category).any { it.contains(query.trim(), true) }
     }
+    val visible = when (model.sort) {
+        CardSort.NEWEST -> filtered.sortedByDescending(WalletCard::createdAt)
+        CardSort.NAME -> filtered.sortedWith { first, second -> collator.compare(first.name, second.name) }
+        CardSort.RECENT -> filtered.sortedByDescending(WalletCard::lastOpenedAt)
+    }
+    val pinned = visible.filter(WalletCard::pinned)
+    val recent = if (!favorites && activeCategory == null && query.isBlank()) {
+        model.cards.filter { it.lastOpenedAt > 0L && !it.pinned }.sortedByDescending(WalletCard::lastOpenedAt).take(4)
+    } else emptyList()
 
     Box(Modifier.fillMaxSize()) {
         when {
@@ -130,6 +153,28 @@ internal fun HomeScreen(model: WalletModel, openFiles: () -> Unit, openMigration
                     FilterChip(!favorites, { favorites = false }, label = { Text("Все") })
                     FilterChip(favorites, { favorites = true }, label = { Text("Избранные") },
                         leadingIcon = { Icon(Icons.Default.FavoriteBorder, null, Modifier.size(16.dp)) })
+                    Spacer(Modifier.weight(1f))
+                    Box {
+                        IconButton(onClick = { choosingSort = true }) { Icon(Icons.Default.MoreVert, "Сортировка") }
+                        DropdownMenu(choosingSort, onDismissRequest = { choosingSort = false }) {
+                            for (sort in CardSort.entries) {
+                                DropdownMenuItem(text = {
+                                    Text(sort.label, fontWeight = if (model.sort == sort) FontWeight.Bold else FontWeight.Normal)
+                                }, onClick = {
+                                    model.sortCards(sort)
+                                    choosingSort = false
+                                })
+                            }
+                        }
+                    }
+                }
+                if (categories.isNotEmpty()) LazyRow(
+                    Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    item { FilterChip(activeCategory == null, { category = null }, label = { Text("Все категории") }) }
+                    rowItems(categories) { label ->
+                        FilterChip(activeCategory == label, { category = label }, label = { Text(label) })
+                    }
                 }
                 if (visible.isEmpty()) {
                     Text(if (query.isBlank()) "Здесь появятся избранные карты" else "Карты не найдены",
@@ -139,21 +184,31 @@ internal fun HomeScreen(model: WalletModel, openFiles: () -> Unit, openMigration
                     columns = GridCells.Adaptive(140.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(bottom = 98.dp),
                 ) {
-                    items(visible, key = WalletCard::id) { card ->
-                        Card(onClick = { model.select(card) }, enabled = !model.busy, shape = RoundedCornerShape(22.dp),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
-                            Column(Modifier.padding(8.dp)) {
-                                CardArt(card, model.store, Modifier.fillMaxWidth().aspectRatio(CardImageRatio), thumbnail = true)
-                                Row(Modifier.fillMaxWidth().padding(horizontal = 5.dp, vertical = 7.dp),
-                                    verticalAlignment = Alignment.CenterVertically) {
-                                    Text(card.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                        style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                                    if (card.favorite) Icon(Icons.Default.Favorite, "Избранная карта", Modifier.size(16.dp),
-                                        tint = MaterialTheme.colorScheme.primary)
+                    if (pinned.isNotEmpty()) {
+                        item(span = { GridItemSpan(maxLineSpan) }) {
+                            Text("Закреплённые", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        }
+                        items(pinned, key = WalletCard::id) { card -> CardTile(model, card) }
+                    }
+                    if (recent.isNotEmpty()) {
+                        item(span = { GridItemSpan(maxLineSpan) }) {
+                            Column {
+                                Text("Недавние", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                                    rowItems(recent, key = WalletCard::id) { card ->
+                                        SuggestionChip(onClick = { model.requestCard(card.id) }, enabled = !model.busy,
+                                            label = { Text(card.name.take(35), maxLines = 1, overflow = TextOverflow.Ellipsis) })
+                                    }
                                 }
                             }
                         }
                     }
+                    if ((pinned.isNotEmpty() || recent.isNotEmpty()) && visible.any { !it.pinned }) {
+                        item(span = { GridItemSpan(maxLineSpan) }) {
+                            Text("Карты", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    items(visible.filterNot(WalletCard::pinned), key = WalletCard::id) { card -> CardTile(model, card) }
                 }
             }
         }
@@ -169,8 +224,26 @@ internal fun HomeScreen(model: WalletModel, openFiles: () -> Unit, openMigration
             Text("Добавить карту", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(10.dp))
             ActionRow("Вручную", "Название, изображения и номер карты") { add = false; model.edit(null) }
+            ActionRow("Сканировать код", "QR-код или штрихкод через камеру") { add = false; scan() }
             ActionRow("Из файла", "PKPASS, PKPASSES, ZIP, CSV или JSON") { add = false; openFiles() }
             ActionRow("Из mobile-pocket", "Перенос по скриншотам") { add = false; openMigration() }
+        }
+    }
+}
+
+@Composable
+private fun CardTile(model: WalletModel, card: WalletCard) {
+    Card(onClick = { model.select(card) }, enabled = !model.busy, shape = RoundedCornerShape(22.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+        Column(Modifier.padding(8.dp)) {
+            CardArt(card, model.store, Modifier.fillMaxWidth().aspectRatio(CardImageRatio), thumbnail = true)
+            Row(Modifier.fillMaxWidth().padding(horizontal = 5.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Text(card.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                if (card.favorite) Icon(Icons.Default.Favorite, "Избранная карта", Modifier.size(16.dp),
+                    tint = MaterialTheme.colorScheme.primary)
+            }
         }
     }
 }
@@ -188,6 +261,16 @@ internal fun DetailScreen(model: WalletModel, card: WalletCard) {
         model.notice = "Номер скопирован"
     }
     val hasCode = card.hasBarcode
+    LaunchedEffect(model.requestedCode, card.id) {
+        if (model.requestedCode == card.id) {
+            if (hasCode) largeCode = true
+            else if (card.back != null) {
+                back = true
+                largePhoto = true
+            }
+            model.consumeCodeRequest()
+        }
+    }
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -199,6 +282,9 @@ internal fun DetailScreen(model: WalletModel, card: WalletCard) {
                     if (card.favorite) "Убрать из избранных" else "В избранное", tint = MaterialTheme.colorScheme.primary)
             }
             IconButton(onClick = { model.edit(card) }, enabled = !model.busy) { Icon(Icons.Default.Edit, "Редактировать") }
+        }
+        if (card.category.isNotBlank()) {
+            Text(card.category, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
         }
         if (card.back != null) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -300,7 +386,10 @@ private fun ScanDialog(name: String, dismiss: () -> Unit, content: @Composable (
 }
 
 @Composable
-internal fun EditScreen(model: WalletModel, card: WalletCard, front: () -> Unit, back: () -> Unit) {
+internal fun EditScreen(
+    model: WalletModel, card: WalletCard, front: () -> Unit, back: () -> Unit,
+    scanCamera: () -> Unit, scanPhoto: () -> Unit,
+) {
     var formats by rememberSaveable(card.id) { mutableStateOf(false) }
     Column(
         Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
@@ -311,6 +400,18 @@ internal fun EditScreen(model: WalletModel, card: WalletCard, front: () -> Unit,
             label = { Text("Название") }, singleLine = true, enabled = !model.busy,
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
         )
+        OutlinedTextField(
+            card.category, { value -> model.changeDraft { it.copy(category = value.take(50)) } }, Modifier.fillMaxWidth(),
+            label = { Text("Категория") }, singleLine = true, enabled = !model.busy,
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+        )
+        val matchingCategories = model.categories.filter { it != card.category && it.startsWith(card.category, true) }.take(8)
+        if (matchingCategories.isNotEmpty()) LazyRow(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            rowItems(matchingCategories) { category ->
+                SuggestionChip(onClick = { model.changeDraft { it.copy(category = category) } },
+                    label = { Text(category) }, enabled = !model.busy)
+            }
+        }
         Text("Изображения карты", style = MaterialTheme.typography.titleMedium)
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
             PhotoEditor("Лицевая сторона", card.front, card.frontFrame, model.store, !model.busy, front,
@@ -323,6 +424,10 @@ internal fun EditScreen(model: WalletModel, card: WalletCard, front: () -> Unit,
                 modifier = Modifier.weight(1f))
         }
         Text("Номер и код", style = MaterialTheme.typography.titleMedium)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilledTonalButton(onClick = scanCamera, enabled = !model.busy) { Text("Сканировать код") }
+            OutlinedButton(onClick = scanPhoto, enabled = !model.busy) { Text("Код с фото") }
+        }
         OutlinedTextField(
             card.value, { value -> model.changeDraft { it.copy(value = value.take(4096), caption = "", charset = "UTF-8") } },
             Modifier.fillMaxWidth(), label = { Text("Номер карты или текст QR") },

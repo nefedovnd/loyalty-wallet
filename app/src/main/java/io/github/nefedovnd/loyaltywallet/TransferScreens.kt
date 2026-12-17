@@ -59,7 +59,7 @@ internal fun ActionRow(title: String, description: String, enabled: Boolean = tr
 @Composable
 internal fun TransferScreen(
     canExport: Boolean, enabled: Boolean, screenshots: () -> Unit, import: () -> Unit, backup: () -> Unit,
-    csv: () -> Unit, updates: () -> Unit,
+    csv: () -> Unit, updates: () -> Unit, appleWallet: () -> Unit, addWidget: () -> Unit,
 ) {
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
@@ -74,6 +74,8 @@ internal fun TransferScreen(
         ActionRow("Резервная копия ZIP", "Включает изображения, номера, примечания и избранное", canExport, backup)
         ActionRow("Таблица CSV", "Названия, номера, форматы и примечания", canExport, csv)
         HorizontalDivider()
+        ActionRow("Добавить виджет", "Открывать коды карт с главного экрана", onClick = addWidget)
+        ActionRow("Подпись Apple Wallet", "Сертификат для экспорта .pkpass", onClick = appleWallet)
         ActionRow("Обновления приложения", "Текущая версия ${BuildConfig.VERSION_NAME} · GitHub", onClick = updates)
     }
 }

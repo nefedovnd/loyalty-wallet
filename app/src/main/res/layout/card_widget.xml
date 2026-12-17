@@ -1,0 +1,27 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_background"
+    android:orientation="vertical"
+    android:paddingHorizontal="14dp"
+    android:paddingVertical="8dp">
+
+    <TextView
+        android:id="@+id/widget_title"
+        android:layout_width="match_parent"
+        android:layout_height="30dp"
+        android:gravity="center_vertical"
+        android:text="@string/widget_title"
+        android:textColor="#FFFFFF"
+        android:textSize="16sp"
+        android:textStyle="bold" />
+
+    <TextView
+        android:id="@+id/widget_empty"
+        style="@style/WidgetWalletCard"
+        android:text="@string/widget_empty" />
+
+    <TextView android:id="@+id/widget_card_one" style="@style/WidgetWalletCard" />
+    <TextView android:id="@+id/widget_card_two" style="@style/WidgetWalletCard" />
+    <TextView android:id="@+id/widget_card_three" style="@style/WidgetWalletCard" />
+</LinearLayout>

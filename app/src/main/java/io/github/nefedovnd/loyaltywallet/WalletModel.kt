@@ -14,15 +14,22 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
-internal enum class Screen { HOME, DETAIL, EDIT, TRANSFER, UPDATES, SCAN }
+internal enum class Screen { HOME, DETAIL, EDIT, TRANSFER, UPDATES, SCAN, APPLE_WALLET }
 internal enum class Transfer { BACKUP, CSV }
+internal enum class CardSort(val label: String) {
+    NEWEST("По дате добавления"),
+    NAME("По названию"),
+    RECENT("По последнему открытию"),
+}
 internal data class ImportRequest(val uris: List<Uri>, val screenshots: Boolean)
 
 internal class WalletModel(app: Application) : AndroidViewModel(app) {
     val store = WalletStore(app)
     private val files = CardFiles(app, store)
-    private val sharing = CardSharing(app, files, store)
+    val appleWallet = AppleWalletSigning(app)
+    private val sharing = CardSharing(app, files, store, appleWallet)
     val updates = Updates(app)
+    private val preferences = app.getSharedPreferences("wallet-settings", Application.MODE_PRIVATE)
 
     var screen by mutableStateOf(Screen.HOME)
     var cards by mutableStateOf<List<WalletCard>>(emptyList())
@@ -30,6 +37,16 @@ internal class WalletModel(app: Application) : AndroidViewModel(app) {
     var selected by mutableStateOf<String?>(null)
         private set
     val current get() = cards.firstOrNull { it.id == selected }
+    val categories get() = cards.map(WalletCard::category).filter(String::isNotBlank)
+        .distinctBy(String::lowercase).sortedWith(String.CASE_INSENSITIVE_ORDER)
+    var sort by mutableStateOf(CardSort.entries.firstOrNull { it.name == preferences.getString("sort", null) } ?: CardSort.NEWEST)
+        private set
+    var requestedCard by mutableStateOf<String?>(null)
+        private set
+    var requestedCode by mutableStateOf<String?>(null)
+        private set
+    var appleSigningName by mutableStateOf(appleWallet.alias)
+        private set
     var draft by mutableStateOf<WalletCard?>(null)
     var returnTo by mutableStateOf(Screen.HOME)
         private set
@@ -64,9 +81,41 @@ internal class WalletModel(app: Application) : AndroidViewModel(app) {
         loadError = false
     }
 
-    fun select(card: WalletCard) {
+    fun select(card: WalletCard) = task {
+        showCard(card)
+        val now = System.currentTimeMillis()
+        persist(cards.map { if (it.id == card.id) it.copy(lastOpenedAt = now) else it })
+    }
+
+    private fun showCard(card: WalletCard) {
         selected = card.id
         screen = Screen.DETAIL
+    }
+
+    fun sortCards(value: CardSort) {
+        sort = value
+        preferences.edit().putString("sort", value.name).apply()
+    }
+
+    fun requestCard(id: String) {
+        requestedCard = id
+    }
+
+    fun openRequestedCard() {
+        if (busy) return
+        val id = requestedCard ?: return
+        requestedCard = null
+        val card = cards.firstOrNull { it.id == id }
+        if (card == null) {
+            notice = "Эта карта отсутствует в кошельке."
+            return
+        }
+        requestedCode = id
+        select(card)
+    }
+
+    fun consumeCodeRequest() {
+        requestedCode = null
     }
 
     fun edit(card: WalletCard?, from: Screen = screen) {
@@ -92,8 +141,13 @@ internal class WalletModel(app: Application) : AndroidViewModel(app) {
                 "Код не подходит для формата «${pending.type.label}». Проверьте номер или измените формат."
             }
         }
-        val card = pending.copy(name = pending.name.trim())
-        val existing = cards.any { it.id == card.id }
+        val existing = cards.any { it.id == pending.id }
+        val card = pending.copy(
+            name = pending.name.trim(),
+            category = categories.firstOrNull { it.equals(pending.category.trim(), ignoreCase = true) }
+                ?: pending.category.trim(),
+            createdAt = if (existing) pending.createdAt else System.currentTimeMillis(),
+        )
         persist(if (existing) cards.map { if (it.id == card.id) card else it } else listOf(card) + cards)
         draft = null
         if (returnTo == Screen.SCAN) {
@@ -104,7 +158,7 @@ internal class WalletModel(app: Application) : AndroidViewModel(app) {
                 return@task
             }
         }
-        select(card)
+        showCard(card)
     }
 
     fun delete(card: WalletCard) = task {
@@ -118,9 +172,27 @@ internal class WalletModel(app: Application) : AndroidViewModel(app) {
         persist(cards.map { if (it.id == card.id) it.copy(favorite = !it.favorite) else it })
     }
 
-    fun photo(uri: Uri, front: Boolean, recognize: Boolean = !front) = task {
+    fun pin(card: WalletCard) = task {
+        persist(cards.map { if (it.id == card.id) it.copy(pinned = !it.pinned) else it })
+        notice = if (card.pinned) "Карта откреплена" else "Карта закреплена"
+    }
+
+    fun setScannedCode(code: ScannedCode, cardId: String?) {
+        if (draft?.id != cardId || draft == null) return
+        changeDraft { it.copy(value = code.value, type = code.type, caption = "", charset = "UTF-8") }
+        notice = "Код добавлен"
+    }
+
+    fun scanImage(uri: Uri, cardId: String?) = task {
+        val code = io { store.recognize(uri) } ?: error("Код не распознан. Выберите более чёткое изображение.")
+        setScannedCode(code, cardId)
+    }
+
+    fun photo(uri: Uri, front: Boolean, recognize: Boolean = !front, temporaryCapture: File? = null) = task {
         val id = draft?.id ?: return@task
-        val (file, code) = io { store.photo(uri, recognize) }
+        val (file, code) = io {
+            try { store.photo(uri, recognize) } finally { temporaryCapture?.delete() }
+        }
         if (draft?.id != id) return@task
         changeDraft { card ->
             if (front) card.copy(front = file, frontFrame = if (file == card.front) card.frontFrame else PhotoFrame())
@@ -157,7 +229,10 @@ internal class WalletModel(app: Application) : AndroidViewModel(app) {
                 }
             }
         }
-        if (added.isNotEmpty()) persist(added + cards)
+        if (added.isNotEmpty()) {
+            val now = System.currentTimeMillis()
+            persist(added.map { if (it.createdAt == 0L) it.copy(createdAt = now) else it } + cards)
+        }
         screen = Screen.HOME
         val skipped = imported.sumOf { it.cards.size } - added.size
         notice = if (skipped > 0) "Добавлено: ${added.size}. Повторы: $skipped." else "Добавлено карт: ${added.size}"
@@ -203,6 +278,12 @@ internal class WalletModel(app: Application) : AndroidViewModel(app) {
         pendingShare = null
     }
 
+    fun setAppleSigning(alias: String?) = task {
+        io { appleWallet.select(alias) }
+        appleSigningName = appleWallet.alias
+        notice = if (alias == null) "Сертификат отключён" else "Подпись Apple Wallet подключена"
+    }
+
     fun configureUpdates(token: String) = task {
         updateStatus = ""
         io { updates.configure(token.trim()) }
@@ -236,7 +317,10 @@ internal class WalletModel(app: Application) : AndroidViewModel(app) {
 
     private suspend fun persist(next: List<WalletCard>) {
         check(!loadError) { "Повторите чтение карт перед сохранением." }
-        io { store.save(next) }
+        io {
+            store.save(next)
+            runCatching { CardWidget.updateAll(getApplication(), next) }
+        }
         cards = next
     }
 

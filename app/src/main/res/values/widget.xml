@@ -1,0 +1,16 @@
+<resources>
+    <string name="widget_title">Карман</string>
+    <string name="widget_empty">Открыть кошелёк</string>
+    <style name="WidgetWalletCard">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">33dp</item>
+        <item name="android:layout_marginBottom">3dp</item>
+        <item name="android:paddingHorizontal">9dp</item>
+        <item name="android:background">@drawable/widget_card_background</item>
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:ellipsize">end</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:textColor">#FFFFFF</item>
+        <item name="android:textSize">14sp</item>
+    </style>
+</resources>

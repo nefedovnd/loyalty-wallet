@@ -14,12 +14,13 @@ import java.util.concurrent.TimeUnit
 
 class SharedCardProvider : FileProvider()
 
-internal enum class CardShareFormat { ARCHIVE, IMAGE }
+internal enum class CardShareFormat { ARCHIVE, IMAGE, PKPASS, PKGPASS }
 
 internal class CardSharing(
     private val context: Context,
     private val files: CardFiles,
     private val store: WalletStore,
+    private val appleSigning: AppleWalletSigning,
 ) {
     fun prepare(card: WalletCard, format: CardShareFormat): Intent {
         val directory = File(context.cacheDir, "shared-cards")
@@ -29,19 +30,27 @@ internal class CardSharing(
 
         val extension = when {
             format == CardShareFormat.ARCHIVE -> "zip"
+            format == CardShareFormat.PKPASS -> "pkpass"
+            format == CardShareFormat.PKGPASS -> "pkgpass"
             card.hasBarcode -> "png"
             else -> "jpg"
         }
         val mime = when (extension) {
             "zip" -> "application/zip"
             "png" -> "image/png"
+            "pkpass", "pkgpass" -> "application/vnd.apple.pkpass"
             else -> "image/jpeg"
         }
         val file = File.createTempFile("card-", ".$extension", directory)
         try {
             when (extension) {
-                "zip" -> files.backup(listOf(card), file::outputStream)
+                "zip" -> files.backup(listOf(card.copy(
+                    favorite = false, pinned = false, createdAt = 0L, lastOpenedAt = 0L,
+                )), file::outputStream)
                 "png" -> writeBarcode(card, file)
+                "pkpass", "pkgpass" -> file.outputStream().use {
+                    AppleWalletPass(context, store).write(card, it, appleSigning.current())
+                }
                 else -> {
                     val photo = card.back ?: card.front ?: error("У карты нет изображения.")
                     file.writeBytes(store.photoBytes(photo))

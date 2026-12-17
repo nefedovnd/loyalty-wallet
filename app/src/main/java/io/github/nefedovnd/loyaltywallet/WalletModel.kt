@@ -56,7 +56,7 @@ internal class WalletModel(app: Application) : AndroidViewModel(app) {
         ThemeMode.entries.firstOrNull { it.name == preferences.getString("theme_mode", null) } ?: ThemeMode.SYSTEM,
     )
         private set
-    var cashbackEnabled by mutableStateOf(preferences.getBoolean("cashback_enabled", false))
+    var cashbackEnabled by mutableStateOf(preferences.getBoolean("cashback_enabled", true))
         private set
     var showCashback by mutableStateOf(false)
         private set

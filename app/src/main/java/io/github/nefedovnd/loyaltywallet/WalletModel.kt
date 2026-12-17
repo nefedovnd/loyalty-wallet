@@ -62,6 +62,7 @@ internal class WalletModel(app: Application) : AndroidViewModel(app) {
     private var cashbackData by mutableStateOf<CashbackData?>(null)
     val cashbackOffers get() = cashbackData?.offers
     val cashbackCategories get() = cashbackData?.categories.orEmpty()
+    val cashbackBanks get() = cashbackData?.banks.orEmpty()
     var cashbackLoadError by mutableStateOf(false)
         private set
     val syncConflicts get() = cardState.conflicts

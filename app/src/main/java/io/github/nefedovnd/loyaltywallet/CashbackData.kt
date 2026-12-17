@@ -30,6 +30,22 @@ internal enum class CashbackCategory(val label: String, val icon: Int, vararg va
     }
 }
 
+internal enum class CashbackBank(val label: String, vararg val aliases: String) {
+    VTB("ВТБ"),
+    T_BANK("Т-Банк", "Т Банк"),
+    ALFA("Альфа-Банк", "Альфа Банк"),
+    OTP("ОТП", "ОТП Банк", "ОТП-Банк"),
+    SBER("Сбербанк", "Сбер"),
+    MTS("МТС Банк", "МТС-Банк"),
+    YANDEX("Яндекс Банк", "Яндекс-Банк");
+
+    companion object {
+        fun presetName(name: String): String? = entries.firstOrNull { bank ->
+            bank.label.equals(name, true) || bank.aliases.any { it.equals(name, true) }
+        }?.label
+    }
+}
+
 internal data class CashbackOffer(
     val id: String,
     val month: YearMonth,
@@ -80,19 +96,21 @@ internal data class CashbackOffer(
 internal data class CashbackData(
     val offers: List<CashbackOffer> = emptyList(),
     val categories: List<String> = emptyList(),
+    val banks: List<String> = emptyList(),
 ) {
     fun withOffer(offer: CashbackOffer): CashbackData {
         val label = (CashbackCategory.entries.map(CashbackCategory::label) + categories)
             .firstOrNull { it.equals(offer.category, true) } ?: offer.category
+        val bank = CashbackBank.presetName(offer.bank) ?: banks.firstOrNull { it.equals(offer.bank, true) } ?: offer.bank
         val updated = offers.toMutableList()
         val existing = updated.indexOfFirst { it.id == offer.id }
-        val record = offer.copy(category = label)
+        val record = offer.copy(category = label, bank = bank)
         if (existing < 0) updated.add(record) else updated[existing] = record
-        return CashbackData(updated, customCategories(categories + label))
+        return CashbackData(updated, customCategories(categories + label), customBanks(banks + bank))
     }
 
     fun json() = JSONObject().put("offers", JSONArray(offers.map(CashbackOffer::json)))
-        .put("categories", JSONArray(categories))
+        .put("categories", JSONArray(categories)).put("banks", JSONArray(banks))
 
     companion object {
         fun read(text: String): CashbackData {
@@ -103,16 +121,28 @@ internal data class CashbackData(
                 else -> error("Не удалось прочитать список кешбэка.")
             }
             val categories = (document as? JSONObject)?.optJSONArray("categories") ?: JSONArray()
-            val records = List(offers.length()) { CashbackOffer.read(offers.getJSONObject(it)) }
-            val names = List(categories.length(), categories::getString) + records.map(CashbackOffer::category)
-            return CashbackData(records, customCategories(names))
+            val banks = (document as? JSONObject)?.optJSONArray("banks") ?: JSONArray()
+            val records = List(offers.length()) { index ->
+                val offer = CashbackOffer.read(offers.getJSONObject(index))
+                val preset = CashbackBank.presetName(offer.bank)
+                if (preset == null) offer else offer.copy(bank = preset)
+            }
+            val categoryNames = List(categories.length(), categories::getString) + records.map(CashbackOffer::category)
+            val bankNames = List(banks.length(), banks::getString) + records.map(CashbackOffer::bank)
+            return CashbackData(records, customCategories(categoryNames), customBanks(bankNames))
         }
 
         private fun customCategories(names: List<String>): List<String> {
             val presets = CashbackCategory.entries.map { it.label.lowercase(Locale.ROOT) }.toSet()
-            return names.filter { it.isNotBlank() && it.length <= 60 && it.lowercase(Locale.ROOT) !in presets }
-                .distinctBy { it.lowercase(Locale.ROOT) }
+            return customNames(names.filter { it.lowercase(Locale.ROOT) !in presets })
         }
+
+        private fun customBanks(names: List<String>): List<String> =
+            customNames(names.filter { CashbackBank.presetName(it) == null })
+
+        private fun customNames(names: List<String>): List<String> =
+            names.filter { it.isNotBlank() && it.length <= 60 }
+                .distinctBy { it.lowercase(Locale.ROOT) }
     }
 }
 

@@ -232,8 +232,16 @@ private fun CashbackEditor(model: WalletModel, month: YearMonth, offer: Cashback
         ) {
             Text(if (offer == null) "Добавить кешбэк" else "Изменить кешбэк", style = MaterialTheme.typography.headlineSmall)
             Text(month.label(), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            CashbackCategoryField(category, model.cashbackCategories, available) { category = it }
-            CashbackField(bank, { bank = it.take(60) }, "Банк", available)
+            CashbackChoiceField(
+                value = category, label = "Категория", customLabel = "Своя категория", inputLabel = "Название категории",
+                options = CashbackCategory.entries.map(CashbackCategory::label) + model.cashbackCategories,
+                enabled = available, optionIcon = { CashbackCategoryIcon(it) },
+            ) { category = it }
+            CashbackChoiceField(
+                value = bank, label = "Банк", customLabel = "Свой банк", inputLabel = "Название банка",
+                options = CashbackBank.entries.map(CashbackBank::label) + model.cashbackBanks,
+                enabled = available,
+            ) { bank = CashbackBank.presetName(it) ?: it }
             OutlinedTextField(rate, { rate = it.take(6) }, Modifier.fillMaxWidth(), singleLine = true,
                 label = { Text("Кешбэк, %") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 enabled = available, isError = rate.isNotBlank() && parsedRate == null,
@@ -286,36 +294,44 @@ private fun CashbackEditor(model: WalletModel, month: YearMonth, offer: Cashback
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun CashbackCategoryField(value: String, custom: List<String>, enabled: Boolean, select: (String) -> Unit) {
+private fun CashbackChoiceField(
+    value: String,
+    label: String,
+    customLabel: String,
+    inputLabel: String,
+    options: List<String>,
+    enabled: Boolean,
+    optionIcon: (@Composable (String) -> Unit)? = null,
+    select: (String) -> Unit,
+) {
     var expanded by remember { mutableStateOf(false) }
     var adding by rememberSaveable { mutableStateOf(false) }
     var newName by rememberSaveable { mutableStateOf("") }
-    val options = remember(custom) { CashbackCategory.entries.map(CashbackCategory::label) + custom }
 
     ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { if (enabled) expanded = it }) {
         OutlinedTextField(
             value = value, onValueChange = {}, readOnly = true, enabled = enabled, singleLine = true,
             modifier = Modifier.fillMaxWidth().menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, enabled),
-            label = { Text("Категория") }, leadingIcon = { CashbackCategoryIcon(value) },
+            label = { Text(label) }, leadingIcon = if (optionIcon == null) null else { { optionIcon(value) } },
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
         )
         ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             DropdownMenuItem(
-                text = { Text("Своя категория") },
+                text = { Text(customLabel) },
                 leadingIcon = { Icon(Icons.Default.Add, null, tint = MaterialTheme.colorScheme.primary) },
                 onClick = { expanded = false; newName = ""; adding = true },
             )
             HorizontalDivider()
-            for (label in options) DropdownMenuItem(
-                text = { Text(label) }, leadingIcon = { CashbackCategoryIcon(label) },
-                onClick = { expanded = false; select(label) },
+            for (option in options) DropdownMenuItem(
+                text = { Text(option) }, leadingIcon = if (optionIcon == null) null else { { optionIcon(option) } },
+                onClick = { expanded = false; select(option) },
             )
         }
     }
     if (adding) {
         AlertDialog(
-            onDismissRequest = { adding = false }, title = { Text("Своя категория") },
-            text = { CashbackField(newName, { newName = it.take(60) }, "Название категории", true) },
+            onDismissRequest = { adding = false }, title = { Text(customLabel) },
+            text = { CashbackField(newName, { newName = it.take(60) }, inputLabel, true) },
             confirmButton = {
                 TextButton(onClick = {
                     val name = newName.trim()

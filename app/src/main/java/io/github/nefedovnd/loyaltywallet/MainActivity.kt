@@ -20,12 +20,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -112,6 +114,7 @@ private fun WalletApp(model: WalletModel) {
     val context = LocalContext.current
     val snacks = remember { SnackbarHostState() }
     var discardScan by rememberSaveable { mutableStateOf(false) }
+    var sharingCardId by rememberSaveable { mutableStateOf<String?>(null) }
     val pickFront = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         uri?.let { model.photo(it, front = true) }
     }
@@ -159,6 +162,12 @@ private fun WalletApp(model: WalletModel) {
     LaunchedEffect(model.busy, model.requests, model.screen) {
         if (model.screen != Screen.EDIT && model.screen != Screen.SCAN) model.takeRequest()
     }
+    LaunchedEffect(model.pendingShare) {
+        val intent = model.pendingShare ?: return@LaunchedEffect
+        runCatching { context.startActivity(Intent.createChooser(intent, "Поделиться картой")) }
+            .onFailure { model.notice = "Меню отправки недоступно." }
+        model.finishSharing()
+    }
 
     Scaffold(
         topBar = {
@@ -191,6 +200,11 @@ private fun WalletApp(model: WalletModel) {
                         if (model.screen == Screen.HOME) {
                             IconButton(enabled = !model.busy, onClick = { model.screen = Screen.TRANSFER }) {
                                 Icon(Icons.Default.Settings, "Данные и настройки")
+                            }
+                        }
+                        if (model.screen == Screen.DETAIL && model.current != null) {
+                            IconButton(enabled = !model.busy, onClick = { sharingCardId = model.current?.id }) {
+                                Icon(Icons.Default.Share, "Поделиться картой")
                             }
                         }
                     },
@@ -234,6 +248,13 @@ private fun WalletApp(model: WalletModel) {
             }
         }
     }
+    val cardToShare = model.current?.takeIf { model.screen == Screen.DETAIL && it.id == sharingCardId }
+    if (cardToShare != null) {
+        CardShareSheet(cardToShare, dismiss = { sharingCardId = null }) { format ->
+            sharingCardId = null
+            model.share(cardToShare, format)
+        }
+    }
     if (discardScan) AlertDialog(
         onDismissRequest = { discardScan = false },
         title = { Text("Завершить перенос?") },
@@ -241,4 +262,23 @@ private fun WalletApp(model: WalletModel) {
         confirmButton = { TextButton(onClick = { discardScan = false; model.endScan() }) { Text("Завершить") } },
         dismissButton = { TextButton(onClick = { discardScan = false }) { Text("Продолжить") } },
     )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CardShareSheet(card: WalletCard, dismiss: () -> Unit, share: (CardShareFormat) -> Unit) {
+    ModalBottomSheet(onDismissRequest = dismiss) {
+        Column(Modifier.fillMaxWidth().padding(start = 22.dp, end = 22.dp, bottom = 24.dp)) {
+            Text("Поделиться картой", Modifier.padding(bottom = 10.dp), style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.SemiBold)
+            ActionRow("Файл карты ZIP", "Для импорта в «Карман». Включает обе стороны и примечание.") {
+                share(CardShareFormat.ARCHIVE)
+            }
+            if (card.hasBarcode || card.front != null || card.back != null) {
+                ActionRow(if (card.hasBarcode) "Код картинкой" else "Фото карты", "Можно открыть в любом приложении для изображений.") {
+                    share(CardShareFormat.IMAGE)
+                }
+            }
+        }
+    }
 }

@@ -186,7 +186,7 @@ internal fun DetailScreen(model: WalletModel, card: WalletCard) {
         clipboard.setText(AnnotatedString(card.value))
         model.notice = "Номер скопирован"
     }
-    val hasCode = card.value.isNotEmpty() && card.type.format != null
+    val hasCode = card.hasBarcode
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),

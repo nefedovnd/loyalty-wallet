@@ -28,14 +28,16 @@ internal class CardFiles(private val context: Context, private val store: Wallet
         }.also { require(it.cards.isNotEmpty()) { "В файле нет карт для импорта." } }
     }
 
-    fun backup(uri: Uri, cards: List<WalletCard>) {
+    fun backup(uri: Uri, cards: List<WalletCard>) = backup(cards) { store.output(uri) }
+
+    fun backup(cards: List<WalletCard>, openOutput: () -> OutputStream) {
         val manifest = JSONObject().put("schema", 1).put("cards", JSONArray(cards.map(WalletCard::json)))
             .toString().toByteArray()
         val photos = cards.flatMap { listOfNotNull(it.front, it.back) }.distinct()
         require(manifest.size <= 32 * MIB && photos.size < 4999 &&
             photos.sumOf(store::photoSize) + manifest.size < 252L * MIB
         ) { "Размер коллекции превышает предел одного ZIP-архива (252 МБ)." }
-        ZipOutputStream(store.output(uri).buffered()).use { zip ->
+        ZipOutputStream(openOutput().buffered()).use { zip ->
             zip.writeEntry("wallet.json", manifest)
             for (file in photos) {
                 zip.writeEntry("photos/" + file, store.photoBytes(file))

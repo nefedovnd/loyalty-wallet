@@ -62,6 +62,8 @@ internal data class WalletCard(
     val back: String? = null,
     val favorite: Boolean = false,
 ) {
+    val hasBarcode get() = value.isNotEmpty() && type.format != null
+
     fun json() = JSONObject()
         .put("id", id).put("name", name).put("note", note)
         .put("value", value).put("type", type.name).put("charset", charset)

@@ -126,19 +126,7 @@ internal fun BarcodeImage(card: WalletCard, modifier: Modifier) {
     val bitmap by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, card.value, card.type, card.charset) {
         value = null
         value = withContext(Dispatchers.Default) {
-            if (card.value.isEmpty() || card.type.format == null) null else runCatching {
-                val matrix = card.type.encode(card.value, card.charset)
-                val pad = if (card.type == CodeType.AZTEC || card.type == CodeType.DATA_MATRIX) 4 else 0
-                val width = matrix.width + 2 * pad
-                val height = matrix.height + 2 * pad
-                val pixels = IntArray(width * height) { android.graphics.Color.WHITE }
-                for (y in 0 until matrix.height) {
-                    for (x in 0 until matrix.width) {
-                        if (matrix[x, y]) pixels[(y + pad) * width + x + pad] = android.graphics.Color.BLACK
-                    }
-                }
-                android.graphics.Bitmap.createBitmap(pixels, width, height, android.graphics.Bitmap.Config.ARGB_8888).asImageBitmap()
-            }.getOrNull()
+            if (card.hasBarcode) runCatching { card.barcodeBitmap().asImageBitmap() }.getOrNull() else null
         }
     }
     Box(modifier.background(Color.White), contentAlignment = Alignment.Center) {

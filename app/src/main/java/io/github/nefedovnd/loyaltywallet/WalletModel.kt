@@ -1,6 +1,7 @@
 package io.github.nefedovnd.loyaltywallet
 
 import android.app.Application
+import android.content.Intent
 import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -20,6 +21,7 @@ internal data class ImportRequest(val uris: List<Uri>, val screenshots: Boolean)
 internal class WalletModel(app: Application) : AndroidViewModel(app) {
     val store = WalletStore(app)
     private val files = CardFiles(app, store)
+    private val sharing = CardSharing(app, files, store)
     val updates = Updates(app)
 
     var screen by mutableStateOf(Screen.HOME)
@@ -36,6 +38,8 @@ internal class WalletModel(app: Application) : AndroidViewModel(app) {
     var loadError by mutableStateOf(false)
         private set
     var notice by mutableStateOf<String?>(null)
+    var pendingShare by mutableStateOf<Intent?>(null)
+        private set
     var scans by mutableStateOf<List<WalletCard>>(emptyList())
         private set
     var scanFailures by mutableStateOf(0)
@@ -189,6 +193,14 @@ internal class WalletModel(app: Application) : AndroidViewModel(app) {
             }
         }
         notice = "Файл сохранён"
+    }
+
+    fun share(card: WalletCard, format: CardShareFormat) = task {
+        pendingShare = io { sharing.prepare(card, format) }
+    }
+
+    fun finishSharing() {
+        pendingShare = null
     }
 
     fun configureUpdates(token: String) = task {

@@ -27,6 +27,8 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="application/vnd.apple.pkpass" />
                 <data android:mimeType="application/vnd.apple.pkpasses" />
+                <data android:mimeType="application/zip" />
+                <data android:mimeType="application/vnd.loyalty-wallet.backup+zip" />
                 <data android:mimeType="image/*" />
             </intent-filter>
             <intent-filter>
@@ -41,6 +43,13 @@
             android:exported="false"
             android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/update_paths" />
+        </provider>
+        <provider
+            android:name=".SharedCardProvider"
+            android:authorities="${applicationId}.shared-cards"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/shared_card_paths" />
         </provider>
     </application>
 </manifest>

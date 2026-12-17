@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -67,7 +68,20 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         if (savedInstanceState == null) receive(intent)
-        setContent { WalletTheme { WalletApp(model) } }
+        setContent {
+            val dark = when (model.themeMode) {
+                ThemeMode.LIGHT -> false
+                ThemeMode.DARK -> true
+                ThemeMode.SYSTEM -> isSystemInDarkTheme()
+            }
+            LaunchedEffect(dark) {
+                enableEdgeToEdge(
+                    statusBarStyle = SystemBarStyle.auto(0, 0) { dark },
+                    navigationBarStyle = SystemBarStyle.auto(0xE6FFFFFF.toInt(), 0x801B1B1B.toInt()) { dark },
+                )
+            }
+            WalletTheme(dark) { WalletApp(model) }
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -123,8 +137,8 @@ private val DarkColors = darkColorScheme(
 )
 
 @Composable
-private fun WalletTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = if (isSystemInDarkTheme()) DarkColors else LightColors, content = content)
+private fun WalletTheme(dark: Boolean, content: @Composable () -> Unit) {
+    MaterialTheme(colorScheme = if (dark) DarkColors else LightColors, content = content)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -341,6 +355,8 @@ private fun WalletApp(model: WalletModel) {
                 Screen.TRANSFER -> TransferScreen(
                     canExport = model.cards.isNotEmpty() && !model.busy,
                     enabled = !model.busy && !model.loadError,
+                    themeMode = model.themeMode,
+                    selectTheme = model::setTheme,
                     screenshots = { screenshots.launch(requestImages()) },
                     import = openFiles,
                     backup = { backup.launch("karman-backup.zip") },

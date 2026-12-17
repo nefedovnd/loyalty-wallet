@@ -17,6 +17,11 @@ import java.io.File
 
 internal enum class Screen { HOME, DETAIL, EDIT, TRANSFER, UPDATES, SCAN, APPLE_WALLET }
 internal enum class Transfer { BACKUP, CSV }
+internal enum class ThemeMode(val label: String) {
+    LIGHT("Светлая"),
+    DARK("Тёмная"),
+    SYSTEM("Как в системе"),
+}
 internal enum class CardSort(val label: String) {
     NEWEST("По дате добавления"),
     NAME("По названию"),
@@ -41,6 +46,10 @@ internal class WalletModel(app: Application) : AndroidViewModel(app) {
     val categories get() = cards.map(WalletCard::category).filter(String::isNotBlank)
         .distinctBy(String::lowercase).sortedWith(String.CASE_INSENSITIVE_ORDER)
     var sort by mutableStateOf(CardSort.entries.firstOrNull { it.name == preferences.getString("sort", null) } ?: CardSort.NEWEST)
+        private set
+    var themeMode by mutableStateOf(
+        ThemeMode.entries.firstOrNull { it.name == preferences.getString("theme_mode", null) } ?: ThemeMode.SYSTEM,
+    )
         private set
     var requestedCard by mutableStateOf<String?>(null)
         private set
@@ -99,6 +108,11 @@ internal class WalletModel(app: Application) : AndroidViewModel(app) {
     fun sortCards(value: CardSort) {
         sort = value
         preferences.edit().putString("sort", value.name).apply()
+    }
+
+    fun setTheme(mode: ThemeMode) {
+        themeMode = mode
+        preferences.edit().putString("theme_mode", mode.name).apply()
     }
 
     fun requestCard(id: String) {

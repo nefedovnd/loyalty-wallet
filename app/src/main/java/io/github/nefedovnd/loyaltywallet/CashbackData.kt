@@ -42,7 +42,7 @@ internal enum class CashbackBank(val label: String, vararg val aliases: String) 
     VTB("ВТБ"),
     T_BANK("Т-Банк", "Т Банк"),
     ALFA("Альфа-Банк", "Альфа Банк"),
-    OTP("ОТП", "ОТП Банк", "ОТП-Банк"),
+    OTP("ОТП Банк", "ОТП", "ОТП-Банк"),
     SBER("Сбербанк", "Сбер"),
     MTS("МТС Банк", "МТС-Банк"),
     YANDEX("Яндекс Банк", "Яндекс-Банк");

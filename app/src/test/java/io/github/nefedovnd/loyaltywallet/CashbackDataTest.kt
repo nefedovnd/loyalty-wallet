@@ -32,10 +32,10 @@ class CashbackDataTest {
     @Test
     fun recoversPreviouslyEnteredBanksAndCombinesKnownSpellings() {
         val custom = CashbackOffer(UUID.randomUUID().toString(), YearMonth.of(2026, 12), "Такси", "Мой банк", 500)
-        val otp = custom.copy(id = UUID.randomUUID().toString(), bank = "ОТП Банк")
+        val otp = custom.copy(id = UUID.randomUUID().toString(), bank = "ОТП")
         val previous = JSONObject().put("offers", JSONArray(listOf(custom.json(), otp.json())))
         val loaded = CashbackData.read(previous.toString())
-        assertEquals(listOf(custom, otp.copy(bank = "ОТП")), loaded.offers)
+        assertEquals(listOf(custom, otp.copy(bank = "ОТП Банк")), loaded.offers)
         assertEquals(listOf("Мой банк"), loaded.banks)
 
         val afterDeletion = CashbackData.read(loaded.copy(offers = emptyList()).json().toString())

@@ -35,10 +35,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SheetValue
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -73,18 +70,6 @@ private val Russian = Locale.forLanguageTag("ru-RU")
 private val MonthLabel = DateTimeFormatter.ofPattern("LLLL yyyy", Russian)
 private val ShortDate = DateTimeFormatter.ofPattern("d MMM", Russian)
 private val FullDate = DateTimeFormatter.ofPattern("dd.MM.yyyy", Russian)
-
-@Composable
-internal fun WalletHomeTabs(cashback: Boolean, selectCashback: (Boolean) -> Unit) {
-    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 12.dp)) {
-        SegmentedButton(
-            selected = !cashback, onClick = { selectCashback(false) }, shape = SegmentedButtonDefaults.itemShape(0, 2),
-        ) { Text("Мои карты", style = MaterialTheme.typography.titleSmall) }
-        SegmentedButton(
-            selected = cashback, onClick = { selectCashback(true) }, shape = SegmentedButtonDefaults.itemShape(1, 2),
-        ) { Text("Кешбэк", style = MaterialTheme.typography.titleSmall) }
-    }
-}
 
 @Composable
 internal fun CashbackScreen(model: WalletModel) {

@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -47,9 +48,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -61,6 +64,8 @@ import androidx.core.content.FileProvider
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import java.io.File
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val model by viewModels<WalletModel>()
@@ -153,6 +158,8 @@ private fun WalletApp(model: WalletModel) {
     val context = LocalContext.current
     val snacks = remember { SnackbarHostState() }
     val homeState = rememberSaveableStateHolder()
+    val homePager = rememberPagerState(initialPage = if (model.showCashback) 1 else 0) { 2 }
+    val scope = rememberCoroutineScope()
     var discardScan by rememberSaveable { mutableStateOf(false) }
     var sharingCardId by rememberSaveable { mutableStateOf<String?>(null) }
     var photoSide by rememberSaveable { mutableStateOf<Boolean?>(null) }
@@ -263,7 +270,7 @@ private fun WalletApp(model: WalletModel) {
     val onBack: () -> Unit = {
         if (!model.busy) {
             when (model.screen) {
-                Screen.HOME -> model.selectCashback(false)
+                Screen.HOME -> scope.launch { homePager.animateScrollToPage(0) }
                 Screen.DETAIL, Screen.TRANSFER -> model.screen = Screen.HOME
                 Screen.UPDATES -> model.screen = if (updatesFromHome) Screen.HOME else Screen.TRANSFER
                 Screen.APPLE_WALLET, Screen.SYNC -> model.screen = Screen.TRANSFER
@@ -272,7 +279,14 @@ private fun WalletApp(model: WalletModel) {
             }
         }
     }
-    BackHandler(model.screen != Screen.HOME || model.showCashback, onBack = onBack)
+    BackHandler(model.screen != Screen.HOME || (model.cashbackEnabled && homePager.targetPage == 1), onBack = onBack)
+    LaunchedEffect(homePager) {
+        snapshotFlow { homePager.settledPage }.drop(1).collect { model.selectCashback(it == 1) }
+    }
+    LaunchedEffect(model.cashbackEnabled, model.showCashback) {
+        val page = if (model.cashbackEnabled && model.showCashback) 1 else 0
+        if (homePager.settledPage != page) homePager.scrollToPage(page)
+    }
     LaunchedEffect(model.notice) {
         val message = model.notice ?: return@LaunchedEffect
         snacks.showSnackbar(message, withDismissAction = true)
@@ -354,23 +368,21 @@ private fun WalletApp(model: WalletModel) {
     ) { insets ->
         Box(Modifier.fillMaxSize().padding(insets)) {
             when (model.screen) {
-                Screen.HOME -> Column(Modifier.fillMaxSize()) {
-                    if (model.cashbackEnabled) {
-                        WalletHomeTabs(model.showCashback, model::selectCashback)
-                    }
-                    Box(Modifier.weight(1f)) {
-                        if (model.showCashback) {
-                            homeState.SaveableStateProvider("cashback") { CashbackScreen(model) }
-                        } else {
-                            homeState.SaveableStateProvider("cards") {
-                                HomeScreen(
-                                    model, showHeading = !model.cashbackEnabled, openFiles = openFiles,
-                                    openMigration = { model.screen = Screen.TRANSFER },
-                                    scan = { model.edit(null); startScan() },
-                                )
-                            }
+                Screen.HOME -> {
+                    val cards: @Composable () -> Unit = {
+                        homeState.SaveableStateProvider("cards") {
+                            HomeScreen(
+                                model, showHeading = !model.cashbackEnabled, openFiles = openFiles,
+                                openMigration = { model.screen = Screen.TRANSFER },
+                                scan = { model.edit(null); startScan() },
+                            )
                         }
                     }
+                    if (model.cashbackEnabled) {
+                        WalletHomePager(homePager, cards) {
+                            homeState.SaveableStateProvider("cashback") { CashbackScreen(model) }
+                        }
+                    } else cards()
                 }
                 Screen.DETAIL -> model.current?.let { card -> DetailScreen(model, card) }
                 Screen.EDIT -> model.draft?.let { card ->

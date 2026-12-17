@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -142,7 +143,7 @@ internal fun HomeScreen(model: WalletModel, openFiles: () -> Unit, openMigration
                         Card(onClick = { model.select(card) }, enabled = !model.busy, shape = RoundedCornerShape(22.dp),
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
                             Column(Modifier.padding(8.dp)) {
-                                CardArt(card, model.store, Modifier.fillMaxWidth().aspectRatio(1.65f), thumbnail = true)
+                                CardArt(card, model.store, Modifier.fillMaxWidth().aspectRatio(CardImageRatio), thumbnail = true)
                                 Row(Modifier.fillMaxWidth().padding(horizontal = 5.dp, vertical = 7.dp),
                                     verticalAlignment = Alignment.CenterVertically) {
                                     Text(card.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -206,7 +207,8 @@ internal fun DetailScreen(model: WalletModel, card: WalletCard) {
             }
         }
         val photo = if (back) card.back else card.front
-        CardArt(card, model.store, Modifier.fillMaxWidth().heightIn(max = 300.dp).aspectRatio(1.6f)
+        CardArt(card, model.store, Modifier.align(Alignment.CenterHorizontally)
+            .widthIn(max = 480.dp).fillMaxWidth().aspectRatio(CardImageRatio)
             .clip(RoundedCornerShape(25.dp)).clickable(enabled = photo != null, onClickLabel = "Увеличить изображение") {
                 largePhoto = true
             }, back && card.back != null)
@@ -311,10 +313,14 @@ internal fun EditScreen(model: WalletModel, card: WalletCard, front: () -> Unit,
         )
         Text("Изображения карты", style = MaterialTheme.typography.titleMedium)
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-            PhotoEditor("Лицевая сторона", card.front, model.store, !model.busy, front,
-                { model.changeDraft { it.copy(front = null) } }, Modifier.weight(1f))
-            PhotoEditor("Оборотная сторона", card.back, model.store, !model.busy, back,
-                { model.changeDraft { it.copy(back = null) } }, Modifier.weight(1f))
+            PhotoEditor("Лицевая сторона", card.front, card.frontFrame, model.store, !model.busy, front,
+                clear = { model.changeDraft { it.copy(front = null, frontFrame = PhotoFrame()) } },
+                applyFrame = { frame -> model.changeDraft { it.copy(frontFrame = frame) } },
+                modifier = Modifier.weight(1f))
+            PhotoEditor("Оборотная сторона", card.back, card.backFrame, model.store, !model.busy, back,
+                clear = { model.changeDraft { it.copy(back = null, backFrame = PhotoFrame()) } },
+                applyFrame = { frame -> model.changeDraft { it.copy(backFrame = frame) } },
+                modifier = Modifier.weight(1f))
         }
         Text("Номер и код", style = MaterialTheme.typography.titleMedium)
         OutlinedTextField(
@@ -346,19 +352,30 @@ internal fun EditScreen(model: WalletModel, card: WalletCard, front: () -> Unit,
 
 @Composable
 private fun PhotoEditor(
-    label: String, name: String?, store: WalletStore, enabled: Boolean, choose: () -> Unit, clear: () -> Unit,
-    modifier: Modifier,
+    label: String, name: String?, frame: PhotoFrame, store: WalletStore, enabled: Boolean,
+    choose: () -> Unit, clear: () -> Unit, applyFrame: (PhotoFrame) -> Unit, modifier: Modifier,
 ) {
+    var adjustFrame by rememberSaveable(name) { mutableStateOf(false) }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(label, style = MaterialTheme.typography.labelLarge)
         Surface(
-            Modifier.fillMaxWidth().aspectRatio(1.5f).clip(RoundedCornerShape(16.dp)).clickable(enabled = enabled, onClickLabel = label, onClick = choose),
+            Modifier.fillMaxWidth().aspectRatio(CardImageRatio).clip(RoundedCornerShape(16.dp)),
             color = MaterialTheme.colorScheme.surfaceContainer,
         ) {
             Box(contentAlignment = Alignment.Center) {
-                if (name == null) Icon(Icons.Default.Add, "Добавить изображение")
-                else {
-                    StoreImage(store, name, 540, label, Modifier.fillMaxSize(), ContentScale.Fit)
+                if (name == null) {
+                    Box(Modifier.fillMaxSize().clickable(enabled = enabled, onClick = choose), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Default.Add, "Добавить изображение")
+                    }
+                } else {
+                    FramedPhoto(store, name, 850, label, frame, Modifier.fillMaxSize()
+                        .clickable(enabled = enabled, onClickLabel = "Настроить кадр", onClick = { adjustFrame = true }))
+                    Surface(Modifier.align(Alignment.BottomEnd).padding(3.dp), shape = RoundedCornerShape(50),
+                        color = MaterialTheme.colorScheme.surface) {
+                        IconButton(onClick = { adjustFrame = true }, enabled = enabled, modifier = Modifier.size(34.dp)) {
+                            Icon(Icons.Default.Edit, "Настроить кадр")
+                        }
+                    }
                     Surface(Modifier.align(Alignment.TopEnd).padding(3.dp), shape = RoundedCornerShape(50),
                         color = MaterialTheme.colorScheme.surface) {
                         IconButton(onClick = clear, enabled = enabled, modifier = Modifier.size(34.dp)) {
@@ -368,5 +385,10 @@ private fun PhotoEditor(
                 }
             }
         }
+    }
+    if (adjustFrame && name != null) {
+        PhotoFrameDialog(store, name, label, frame, dismiss = { adjustFrame = false },
+            replace = { adjustFrame = false; choose() },
+            apply = { result -> applyFrame(result); adjustFrame = false })
     }
 }

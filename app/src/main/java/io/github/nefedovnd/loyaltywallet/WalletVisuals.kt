@@ -25,6 +25,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.layout.ContentScale
@@ -89,8 +90,8 @@ internal fun CardArt(card: WalletCard, store: WalletStore, modifier: Modifier, b
     val shape = RoundedCornerShape(if (thumbnail) 16.dp else 25.dp)
     Box(modifier.clip(shape).background(MaterialTheme.colorScheme.surfaceContainerHigh), contentAlignment = Alignment.Center) {
         if (photo != null) {
-            StoreImage(store, photo, if (thumbnail) 550 else 1750, if (back) "Оборотная сторона" else "Лицевая сторона",
-                Modifier.fillMaxSize(), ContentScale.Fit)
+            FramedPhoto(store, photo, if (thumbnail) 850 else 1850, if (back) "Оборотная сторона" else "Лицевая сторона",
+                card.photoFrame(back), Modifier.fillMaxSize())
         } else {
             val colors = listOf(Color(0xFF523786), Color(0xFF28644F), Color(0xFF803F59), Color(0xFF325981))
             val base = colors[Math.floorMod(card.id.hashCode(), colors.size)]
@@ -114,12 +115,16 @@ internal fun CardArt(card: WalletCard, store: WalletStore, modifier: Modifier, b
 
 @Composable
 internal fun StoreImage(store: WalletStore, file: String, size: Int, label: String, modifier: Modifier, scale: ContentScale) {
-    val bitmap by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, store, file, size) {
+    val bitmap by storeImageBitmap(store, file, size)
+    bitmap?.let { Image(it, label, modifier, contentScale = scale, filterQuality = FilterQuality.Medium) }
+}
+
+@Composable
+internal fun storeImageBitmap(store: WalletStore, file: String, size: Int) =
+    produceState<ImageBitmap?>(null, store, file, size) {
         value = null
         value = withContext(Dispatchers.IO) { store.bitmap(file, size)?.asImageBitmap() }
     }
-    bitmap?.let { Image(it, label, modifier, contentScale = scale, filterQuality = FilterQuality.Medium) }
-}
 
 @Composable
 internal fun BarcodeImage(card: WalletCard, modifier: Modifier) {

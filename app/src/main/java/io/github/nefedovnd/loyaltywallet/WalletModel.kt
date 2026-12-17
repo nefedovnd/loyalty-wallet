@@ -123,10 +123,10 @@ internal class WalletModel(app: Application) : AndroidViewModel(app) {
         val (file, code) = io { store.photo(uri, recognize) }
         if (draft?.id != id) return@task
         changeDraft { card ->
-            when {
-                front -> card.copy(front = file)
-                code != null && card.value.isBlank() -> card.copy(back = file, value = code.value, type = code.type)
-                else -> card.copy(back = file)
+            if (front) card.copy(front = file, frontFrame = if (file == card.front) card.frontFrame else PhotoFrame())
+            else {
+                val updated = card.copy(back = file, backFrame = if (file == card.back) card.backFrame else PhotoFrame())
+                if (code != null && card.value.isBlank()) updated.copy(value = code.value, type = code.type) else updated
             }
         }
         if (!front && code != null) notice = "Код распознан на изображении"

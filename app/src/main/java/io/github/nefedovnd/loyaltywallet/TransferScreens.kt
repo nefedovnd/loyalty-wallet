@@ -66,7 +66,7 @@ internal fun ActionRow(title: String, description: String, enabled: Boolean = tr
 
 @Composable
 internal fun TransferScreen(
-    canExport: Boolean, enabled: Boolean, themeMode: ThemeMode, selectTheme: (ThemeMode) -> Unit,
+    canExport: Boolean, enabled: Boolean, themeMode: ThemeMode, selectTheme: (ThemeMode) -> Unit, sync: () -> Unit,
     screenshots: () -> Unit, import: () -> Unit, backup: () -> Unit,
     csv: () -> Unit, updates: () -> Unit, appleWallet: () -> Unit, addWidget: () -> Unit,
 ) {
@@ -76,6 +76,7 @@ internal fun TransferScreen(
         verticalArrangement = Arrangement.spacedBy(13.dp),
     ) {
         ActionRow("Тема оформления", themeMode.label) { choosingTheme = true }
+        ActionRow("Синхронизация карт", "Между телефонами по Wi-Fi", enabled, sync)
         HorizontalDivider()
         Text("Импорт", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
         ActionRow("Из mobile-pocket", "Откройте карты в mobile-pocket, сделайте скриншоты с кодами и выберите их здесь.",

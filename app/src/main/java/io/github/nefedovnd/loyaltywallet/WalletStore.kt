@@ -12,6 +12,7 @@ import com.google.zxing.RGBLuminanceSource
 import com.google.zxing.common.HybridBinarizer
 import org.json.JSONArray
 import org.json.JSONObject
+import org.json.JSONTokener
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileNotFoundException
@@ -19,20 +20,29 @@ import java.io.InputStream
 import java.io.OutputStream
 import java.nio.ByteBuffer
 import java.security.MessageDigest
+import java.util.UUID
 
 internal class WalletStore(private val context: Context) {
     private val catalog = AtomicFile(File(context.filesDir, "wallet.json"))
     private val photos = File(context.filesDir, "photos").apply { mkdirs() }
 
-    fun load(): List<WalletCard> = try {
-        cardsFromArray(JSONArray(catalog.readFully().toString(Charsets.UTF_8)))
+    val syncActor: String by lazy { actor(context) }
+
+    fun load(): List<WalletCard> = loadState().cards
+
+    fun loadState(): CardSyncState = try {
+        when (val json = JSONTokener(catalog.readFully().toString(Charsets.UTF_8)).nextValue()) {
+            is JSONObject -> CardSyncState.read(json, includeOpened = true)
+            is JSONArray -> CardSyncState().edit(cardsFromArray(json), syncActor)
+            else -> error("Не удалось прочитать список карт.")
+        }
     } catch (error: FileNotFoundException) {
         if (catalog.baseFile.exists()) throw error
-        emptyList()
+        CardSyncState()
     }
 
-    fun save(cards: List<WalletCard>) {
-        val bytes = JSONArray(cards.map(WalletCard::json)).toString().toByteArray()
+    fun save(state: CardSyncState) {
+        val bytes = state.json(includeOpened = true).toString().toByteArray(Charsets.UTF_8)
         val stream = catalog.startWrite()
         try {
             stream.write(bytes)
@@ -94,8 +104,10 @@ internal class WalletStore(private val context: Context) {
 
     fun photoSize(name: String): Long = File(photos, name).also { require(it.isFile) { "Не найдено изображение карты." } }.length()
 
-    fun prunePhotos(cards: List<WalletCard>) {
-        val used = cards.flatMap { listOfNotNull(it.front, it.back) }.toSet()
+    fun hasPhoto(name: String) = File(photos, name).isFile
+
+    fun prunePhotos(state: CardSyncState) {
+        val used = state.photos
         val yesterday = System.currentTimeMillis() - 24 * 60 * 60 * 1000L
         photos.listFiles()?.filter { it.name !in used && it.lastModified() < yesterday }?.forEach { it.delete() }
     }
@@ -129,6 +141,16 @@ internal class WalletStore(private val context: Context) {
             val scale = (maxSide.toDouble() / maxOf(width, height)).coerceAtMost(1.0)
             decoder.setTargetSize((width * scale).toInt().coerceAtLeast(1), (height * scale).toInt().coerceAtLeast(1))
         }
+
+    companion object {
+        @Synchronized
+        private fun actor(context: Context): String {
+            val settings = context.getSharedPreferences("wallet-sync", Context.MODE_PRIVATE)
+            return settings.getString("actor", null) ?: UUID.randomUUID().toString().also {
+                check(settings.edit().putString("actor", it).commit())
+            }
+        }
+    }
 }
 
 internal data class ScannedCode(val value: String, val type: CodeType)

@@ -95,6 +95,11 @@ class MainActivity : ComponentActivity() {
         model.checkUpdates(automatic = true)
     }
 
+    override fun onStop() {
+        model.stopSync()
+        super.onStop()
+    }
+
     private fun receive(intent: Intent) {
         if (intent.action == CardWidget.OPEN_CODE) {
             intent.getStringExtra(CardWidget.CARD_ID)?.let(model::requestCard)
@@ -175,6 +180,12 @@ private fun WalletApp(model: WalletModel) {
         }
         scanCardId = null
     }
+    val scanSync = rememberLauncherForActivityResult(ScanContract()) { scan ->
+        scan.contents?.takeIf { model.screen == Screen.SYNC }?.let(model::pairSync)
+    }
+    val pickSync = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        uri?.takeIf { model.screen == Screen.SYNC }?.let(model::pairSyncImage)
+    }
     val takePhoto = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { success ->
         val name = captureFile
         val side = captureSide
@@ -253,7 +264,7 @@ private fun WalletApp(model: WalletModel) {
                 Screen.HOME -> Unit
                 Screen.DETAIL, Screen.TRANSFER -> model.screen = Screen.HOME
                 Screen.UPDATES -> model.screen = if (updatesFromHome) Screen.HOME else Screen.TRANSFER
-                Screen.APPLE_WALLET -> model.screen = Screen.TRANSFER
+                Screen.APPLE_WALLET, Screen.SYNC -> model.screen = Screen.TRANSFER
                 Screen.EDIT -> model.closeEditor()
                 Screen.SCAN -> discardScan = true
             }
@@ -296,6 +307,7 @@ private fun WalletApp(model: WalletModel) {
                                     Screen.UPDATES -> "Обновления"
                                     Screen.SCAN -> "Перенос карт"
                                     Screen.APPLE_WALLET -> "Подпись Apple Wallet"
+                                    Screen.SYNC -> "Синхронизация"
                                 },
                                 fontWeight = FontWeight.SemiBold,
                             )
@@ -357,6 +369,7 @@ private fun WalletApp(model: WalletModel) {
                     enabled = !model.busy && !model.loadError,
                     themeMode = model.themeMode,
                     selectTheme = model::setTheme,
+                    sync = { model.screen = Screen.SYNC },
                     screenshots = { screenshots.launch(requestImages()) },
                     import = openFiles,
                     backup = { backup.launch("karman-backup.zip") },
@@ -373,6 +386,13 @@ private fun WalletApp(model: WalletModel) {
                     },
                 )
                 Screen.APPLE_WALLET -> AppleWalletScreen(model)
+                Screen.SYNC -> SyncScreen(model, scan = {
+                    runCatching {
+                        scanSync.launch(ScanOptions().setCaptureActivity(CardScannerActivity::class.java)
+                            .setDesiredBarcodeFormats(ScanOptions.QR_CODE).setOrientationLocked(true)
+                            .setPrompt("Отсканируйте QR-код на другом телефоне").setBeepEnabled(false))
+                    }.onFailure { model.notice = "Сканер камеры недоступен." }
+                }, pick = { pickSync.launch(requestImages()) })
                 Screen.UPDATES -> UpdateScreen(model) {
                     val apk = model.apk ?: return@UpdateScreen
                     runCatching {

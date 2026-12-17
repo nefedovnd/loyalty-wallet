@@ -15,7 +15,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
-internal enum class Screen { HOME, DETAIL, EDIT, TRANSFER, UPDATES, SCAN, APPLE_WALLET }
+internal enum class Screen { HOME, DETAIL, EDIT, TRANSFER, UPDATES, SCAN, APPLE_WALLET, SYNC }
 internal enum class Transfer { BACKUP, CSV }
 internal enum class ThemeMode(val label: String) {
     LIGHT("Светлая"),
@@ -34,6 +34,9 @@ internal class WalletModel(app: Application) : AndroidViewModel(app) {
     private val files = CardFiles(app, store)
     val appleWallet = AppleWalletSigning(app)
     private val sharing = CardSharing(app, files, store, appleWallet)
+    private val localSync = LocalSync(app, store)
+    private var cardState by mutableStateOf(CardSyncState())
+    private var syncSession: SyncSession? = null
     val updates = Updates(app)
     private val preferences = app.getSharedPreferences("wallet-settings", Application.MODE_PRIVATE)
 
@@ -50,6 +53,17 @@ internal class WalletModel(app: Application) : AndroidViewModel(app) {
     var themeMode by mutableStateOf(
         ThemeMode.entries.firstOrNull { it.name == preferences.getString("theme_mode", null) } ?: ThemeMode.SYSTEM,
     )
+        private set
+    val syncConflicts get() = cardState.conflicts
+    var syncPeer by mutableStateOf(localSync.peer())
+        private set
+    var syncInvitation by mutableStateOf<SyncInvitation?>(null)
+        private set
+    var syncStatus by mutableStateOf("")
+        private set
+    var syncRunning by mutableStateOf(false)
+        private set
+    var lastSync by mutableStateOf(localSync.lastSync)
         private set
     var requestedCard by mutableStateOf<String?>(null)
         private set
@@ -90,7 +104,7 @@ internal class WalletModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun load() = task(onError = { loadError = true }) {
-        cards = io { store.load().also(store::prunePhotos) }
+        showState(io { store.loadState().also(store::prunePhotos) })
         loadError = false
     }
 
@@ -113,6 +127,99 @@ internal class WalletModel(app: Application) : AndroidViewModel(app) {
     fun setTheme(mode: ThemeMode) {
         themeMode = mode
         preferences.edit().putString("theme_mode", mode.name).apply()
+    }
+
+    fun showSyncQr() = runSync("Подготовка QR-кода…") { session, state ->
+        check(syncPeer == null)
+        val invite = localSync.invite()
+        require(invite.addresses.isNotEmpty()) { "Подключитесь к Wi-Fi или включите точку доступа." }
+        localSync.host(session, invite, pairing = true, state, ready = {
+            viewModelScope.launch {
+                if (syncSession == session && !session.closed) {
+                    syncInvitation = invite
+                    syncStatus = "Отсканируйте этот QR-код на втором телефоне."
+                }
+            }
+        }, save = ::writeState)
+        "Телефон привязан. Теперь можно синхронизировать карты."
+    }
+
+    fun pairSync(code: String) = pairSync { code }
+
+    fun pairSyncImage(uri: Uri) = pairSync {
+        store.recognize(uri)?.takeIf { it.type == CodeType.QR }?.value
+            ?: error("QR-код не распознан. Выберите более чёткое изображение.")
+    }
+
+    private fun pairSync(readCode: () -> String) = runSync("Подключение к первому телефону…") { session, state ->
+        check(syncPeer == null)
+        localSync.connect(session, SyncInvitation.read(readCode()), pairing = true, state, save = ::writeState)
+        "Телефон привязан. Теперь можно синхронизировать карты."
+    }
+
+    fun synchronizeCards() = runSync("Подключение к привязанному телефону…") { session, state ->
+        val peer = checkNotNull(localSync.peer())
+        if (peer.host) {
+            localSync.host(session, peer.invitation, pairing = false, state, ready = {
+                viewModelScope.launch {
+                    if (syncSession == session && !session.closed) {
+                        syncStatus = "Ожидаем второй телефон. Нажмите на нём «Синхронизировать»."
+                    }
+                }
+            }, save = ::writeState)
+        } else {
+            localSync.connect(session, peer.invitation, pairing = false, state, save = ::writeState)
+        }
+        localSync.complete()
+        "Синхронизация завершена."
+    }
+
+    fun stopSync() {
+        syncSession?.close()
+    }
+
+    fun forgetSyncPeer() = task {
+        io(localSync::forget)
+        syncPeer = null
+        syncStatus = "Привязка удалена с этого телефона."
+        lastSync = 0L
+    }
+
+    fun resolveSyncConflict(id: String, choice: CardRevision) = task {
+        val next = cardState.resolve(id, choice, store.syncActor)
+        io { writeState(next) }
+        showState(next)
+        syncStatus = "Версия сохранена. Синхронизируйте телефоны, чтобы передать выбор."
+    }
+
+    private fun runSync(status: String, action: (SyncSession, CardSyncState) -> String) {
+        if (busy || loadError) return
+        val session = SyncSession()
+        val snapshot = cardState
+        syncSession = session
+        syncRunning = true
+        syncStatus = status
+        task {
+            try {
+                syncStatus = io { action(session, snapshot) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                syncStatus = when {
+                    session.closed -> "Синхронизация остановлена."
+                    error is java.io.IOException -> "Связь прервалась. Проверьте сеть и повторите синхронизацию на обоих телефонах."
+                    else -> error.message?.take(200).orEmpty().ifBlank { "Не удалось завершить синхронизацию." }
+                }
+            } finally {
+                session.close()
+                syncSession = null
+                syncInvitation = null
+                syncRunning = false
+                syncPeer = localSync.peer()
+                lastSync = localSync.lastSync
+                showState(io(store::loadState))
+            }
+        }
     }
 
     fun requestCard(id: String) {
@@ -373,11 +480,19 @@ internal class WalletModel(app: Application) : AndroidViewModel(app) {
 
     private suspend fun persist(next: List<WalletCard>) {
         check(!loadError) { "Повторите чтение карт перед сохранением." }
-        io {
-            store.save(next)
-            runCatching { CardWidget.updateAll(getApplication(), next) }
-        }
-        cards = next
+        val updated = cardState.edit(next, store.syncActor)
+        io { writeState(updated) }
+        showState(updated)
+    }
+
+    private fun writeState(state: CardSyncState) {
+        store.save(state)
+        runCatching { CardWidget.updateAll(getApplication(), state.cards) }
+    }
+
+    private fun showState(state: CardSyncState) {
+        cardState = state
+        cards = state.cards
     }
 
     private fun task(onError: () -> Unit = {}, block: suspend () -> Unit) {

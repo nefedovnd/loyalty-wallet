@@ -69,7 +69,7 @@ internal fun WalletHeaderVisibility(visible: Boolean, content: @Composable () ->
     ) { content() }
 }
 
-internal class CardsHeaderScroll(private val threshold: Float) : NestedScrollConnection {
+internal class WalletHeaderScroll(private val threshold: Float) : NestedScrollConnection {
     var expanded by mutableStateOf(true)
         private set
     private var distance = 0f

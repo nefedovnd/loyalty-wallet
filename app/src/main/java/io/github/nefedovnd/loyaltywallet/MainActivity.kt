@@ -164,10 +164,10 @@ private fun WalletApp(model: WalletModel) {
     val snacks = remember { SnackbarHostState() }
     val homeState = rememberSaveableStateHolder()
     val homePager = rememberPagerState(initialPage = if (model.showCashback) 1 else 0) { 2 }
-    val onCards = model.screen == Screen.HOME && (!model.cashbackEnabled || homePager.currentPage == 0)
+    val homePage = if (model.cashbackEnabled) homePager.currentPage else 0
     val headerScrollThreshold = with(LocalDensity.current) { 24.dp.toPx() }
-    val headerScroll = remember(onCards, headerScrollThreshold) { CardsHeaderScroll(headerScrollThreshold) }
-    val headerVisible = !onCards || headerScroll.expanded
+    val headerScroll = remember(model.screen, homePage, headerScrollThreshold) { WalletHeaderScroll(headerScrollThreshold) }
+    val headerVisible = headerScroll.expanded
     val scope = rememberCoroutineScope()
     var discardScan by rememberSaveable { mutableStateOf(false) }
     var sharingCardId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -391,7 +391,7 @@ private fun WalletApp(model: WalletModel) {
                     }
                     if (model.cashbackEnabled) {
                         WalletHomePager(homePager, headerVisible, cards) {
-                            homeState.SaveableStateProvider("cashback") { CashbackScreen(model) }
+                            homeState.SaveableStateProvider("cashback") { CashbackScreen(model, headerScroll) }
                         }
                     } else cards()
                 }

@@ -88,7 +88,7 @@ import java.util.Locale
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun HomeScreen(
-    model: WalletModel, headerScroll: CardsHeaderScroll, showHeading: Boolean, openFiles: () -> Unit,
+    model: WalletModel, headerScroll: WalletHeaderScroll, showHeading: Boolean, openFiles: () -> Unit,
     openMigration: () -> Unit, scan: () -> Unit,
 ) {
     var query by rememberSaveable { mutableStateOf("") }

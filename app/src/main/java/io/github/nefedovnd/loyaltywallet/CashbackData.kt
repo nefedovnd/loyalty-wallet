@@ -4,12 +4,31 @@ import android.content.Context
 import android.util.AtomicFile
 import org.json.JSONArray
 import org.json.JSONObject
+import org.json.JSONTokener
 import java.io.File
 import java.io.FileNotFoundException
 import java.math.BigDecimal
 import java.time.LocalDate
 import java.time.YearMonth
+import java.util.Locale
 import java.util.UUID
+
+internal enum class CashbackCategory(val label: String, val icon: Int, vararg val aliases: String) {
+    RESTAURANTS("Рестораны", R.drawable.ic_cashback_dining, "Кафе и рестораны", "Рестораны / кафе"),
+    FAST_FOOD("Фастфуд", R.drawable.ic_cashback_burger),
+    SUPERMARKETS("Супермаркеты", R.drawable.ic_cashback_cart, "Продукты", "Продукты / супермаркеты"),
+    CINEMA("Кино", R.drawable.ic_cashback_cinema, "Кино и развлечения"),
+    MARKETPLACES("Маркетплейсы", R.drawable.ic_cashback_bag),
+    DIXY("Дикси", R.drawable.ic_cashback_store),
+    PHARMACIES("Аптеки", R.drawable.ic_cashback_pharmacy),
+    FLOWERS("Цветы", R.drawable.ic_cashback_flower);
+
+    companion object {
+        fun iconFor(label: String): Int = entries.firstOrNull { category ->
+            category.label.equals(label, true) || category.aliases.any { it.equals(label, true) }
+        }?.icon ?: R.drawable.ic_cashback_tag
+    }
+}
 
 internal data class CashbackOffer(
     val id: String,
@@ -58,19 +77,57 @@ internal data class CashbackOffer(
     }
 }
 
+internal data class CashbackData(
+    val offers: List<CashbackOffer> = emptyList(),
+    val categories: List<String> = emptyList(),
+) {
+    fun withOffer(offer: CashbackOffer): CashbackData {
+        val label = (CashbackCategory.entries.map(CashbackCategory::label) + categories)
+            .firstOrNull { it.equals(offer.category, true) } ?: offer.category
+        val updated = offers.toMutableList()
+        val existing = updated.indexOfFirst { it.id == offer.id }
+        val record = offer.copy(category = label)
+        if (existing < 0) updated.add(record) else updated[existing] = record
+        return CashbackData(updated, customCategories(categories + label))
+    }
+
+    fun json() = JSONObject().put("offers", JSONArray(offers.map(CashbackOffer::json)))
+        .put("categories", JSONArray(categories))
+
+    companion object {
+        fun read(text: String): CashbackData {
+            val document = JSONTokener(text).nextValue()
+            val offers = when (document) {
+                is JSONArray -> document
+                is JSONObject -> document.getJSONArray("offers")
+                else -> error("Не удалось прочитать список кешбэка.")
+            }
+            val categories = (document as? JSONObject)?.optJSONArray("categories") ?: JSONArray()
+            val records = List(offers.length()) { CashbackOffer.read(offers.getJSONObject(it)) }
+            val names = List(categories.length(), categories::getString) + records.map(CashbackOffer::category)
+            return CashbackData(records, customCategories(names))
+        }
+
+        private fun customCategories(names: List<String>): List<String> {
+            val presets = CashbackCategory.entries.map { it.label.lowercase(Locale.ROOT) }.toSet()
+            return names.filter { it.isNotBlank() && it.length <= 60 && it.lowercase(Locale.ROOT) !in presets }
+                .distinctBy { it.lowercase(Locale.ROOT) }
+        }
+    }
+}
+
 internal class CashbackStore(context: Context) {
     private val file = AtomicFile(File(context.filesDir, "cashback.json"))
 
-    fun load(): List<CashbackOffer> = try {
-        val entries = JSONArray(file.readFully().toString(Charsets.UTF_8))
-        List(entries.length()) { CashbackOffer.read(entries.getJSONObject(it)) }
+    fun load(): CashbackData = try {
+        CashbackData.read(file.readFully().toString(Charsets.UTF_8))
     } catch (error: FileNotFoundException) {
         if (file.baseFile.exists()) throw error
-        emptyList()
+        CashbackData()
     }
 
-    fun save(offers: List<CashbackOffer>) {
-        val bytes = JSONArray(offers.map(CashbackOffer::json)).toString().toByteArray(Charsets.UTF_8)
+    fun save(data: CashbackData) {
+        val bytes = data.json().toString().toByteArray(Charsets.UTF_8)
         val stream = file.startWrite()
         try {
             stream.write(bytes)

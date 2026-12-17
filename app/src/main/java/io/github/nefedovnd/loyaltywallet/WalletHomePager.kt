@@ -91,8 +91,9 @@ private fun WalletSectionHeadings(state: PagerState) {
         layout(width, height) {
             titles.forEachIndexed { index, title ->
                 val background = if (index == 0) progress else 1f - progress
+                val nextToActive = minOf(width - title.width, titles[1 - index].width + 16.dp.roundToPx())
                 title.placeRelative(
-                    x = ((width - title.width) * background).roundToInt(),
+                    x = (nextToActive * background).roundToInt(),
                     y = (height - title.height) / 2 + (3.dp.toPx() * background).roundToInt(),
                     zIndex = 1f - background,
                 )

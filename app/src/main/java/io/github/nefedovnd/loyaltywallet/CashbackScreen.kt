@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -25,10 +26,16 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExposedDropdownMenu
+import androidx.compose.material3.ExposedDropdownMenuAnchorType
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -50,6 +57,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -138,6 +146,7 @@ internal fun CashbackScreen(model: WalletModel) {
                             ) {
                                 Row(Modifier.padding(horizontal = 15.dp, vertical = 13.dp),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    if (!byBank) CashbackCategoryIcon(title)
                                     Text(title, Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleMedium)
                                     if (!expanded) Text("до ${entries.first().rateText}", color = MaterialTheme.colorScheme.primary)
                                     Icon(if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
@@ -183,6 +192,7 @@ private fun CashbackRow(offer: CashbackOffer, byBank: Boolean, enabled: Boolean,
     ) {
         Row(Modifier.padding(horizontal = 14.dp, vertical = 11.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically) {
+            if (byBank) CashbackCategoryIcon(offer.category)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(title, style = MaterialTheme.typography.titleSmall)
                 if (detail.isNotEmpty()) Text(detail, style = MaterialTheme.typography.bodySmall,
@@ -222,7 +232,7 @@ private fun CashbackEditor(model: WalletModel, month: YearMonth, offer: Cashback
         ) {
             Text(if (offer == null) "Добавить кешбэк" else "Изменить кешбэк", style = MaterialTheme.typography.headlineSmall)
             Text(month.label(), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            CashbackField(category, { category = it.take(60) }, "Категория", available)
+            CashbackCategoryField(category, model.cashbackCategories, available) { category = it }
             CashbackField(bank, { bank = it.take(60) }, "Банк", available)
             OutlinedTextField(rate, { rate = it.take(6) }, Modifier.fillMaxWidth(), singleLine = true,
                 label = { Text("Кешбэк, %") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -272,6 +282,56 @@ private fun CashbackEditor(model: WalletModel, month: YearMonth, offer: Cashback
             dismissButton = { TextButton(onClick = { confirmDelete = false }, enabled = available) { Text("Отмена") } },
         )
     }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CashbackCategoryField(value: String, custom: List<String>, enabled: Boolean, select: (String) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    var adding by rememberSaveable { mutableStateOf(false) }
+    var newName by rememberSaveable { mutableStateOf("") }
+    val options = remember(custom) { CashbackCategory.entries.map(CashbackCategory::label) + custom }
+
+    ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { if (enabled) expanded = it }) {
+        OutlinedTextField(
+            value = value, onValueChange = {}, readOnly = true, enabled = enabled, singleLine = true,
+            modifier = Modifier.fillMaxWidth().menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, enabled),
+            label = { Text("Категория") }, leadingIcon = { CashbackCategoryIcon(value) },
+            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
+        )
+        ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            DropdownMenuItem(
+                text = { Text("Своя категория") },
+                leadingIcon = { Icon(Icons.Default.Add, null, tint = MaterialTheme.colorScheme.primary) },
+                onClick = { expanded = false; newName = ""; adding = true },
+            )
+            HorizontalDivider()
+            for (label in options) DropdownMenuItem(
+                text = { Text(label) }, leadingIcon = { CashbackCategoryIcon(label) },
+                onClick = { expanded = false; select(label) },
+            )
+        }
+    }
+    if (adding) {
+        AlertDialog(
+            onDismissRequest = { adding = false }, title = { Text("Своя категория") },
+            text = { CashbackField(newName, { newName = it.take(60) }, "Название категории", true) },
+            confirmButton = {
+                TextButton(onClick = {
+                    val name = newName.trim()
+                    select(options.firstOrNull { it.equals(name, true) } ?: name)
+                    adding = false
+                }, enabled = newName.isNotBlank()) { Text("Выбрать") }
+            },
+            dismissButton = { TextButton(onClick = { adding = false }) { Text("Отмена") } },
+        )
+    }
+}
+
+@Composable
+private fun CashbackCategoryIcon(category: String) {
+    Icon(painterResource(CashbackCategory.iconFor(category)), null, Modifier.size(19.dp),
+        tint = MaterialTheme.colorScheme.primary)
 }
 
 @Composable

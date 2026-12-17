@@ -59,8 +59,9 @@ internal class WalletModel(app: Application) : AndroidViewModel(app) {
         private set
     var showCashback by mutableStateOf(false)
         private set
-    var cashbackOffers by mutableStateOf<List<CashbackOffer>?>(null)
-        private set
+    private var cashbackData by mutableStateOf<CashbackData?>(null)
+    val cashbackOffers get() = cashbackData?.offers
+    val cashbackCategories get() = cashbackData?.categories.orEmpty()
     var cashbackLoadError by mutableStateOf(false)
         private set
     val syncConflicts get() = cardState.conflicts
@@ -150,24 +151,22 @@ internal class WalletModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun loadCashback() = task(onError = { cashbackLoadError = true }) {
-        cashbackOffers = io(cashbackStore::load)
+        cashbackData = io(cashbackStore::load)
         cashbackLoadError = false
     }
 
     fun saveCashback(offer: CashbackOffer, onSaved: () -> Unit) = task {
-        val current = checkNotNull(cashbackOffers)
-        val existing = current.indexOfFirst { it.id == offer.id }
-        val next = current.toMutableList()
-        if (existing < 0) next.add(offer) else next[existing] = offer
+        val next = checkNotNull(cashbackData).withOffer(offer)
         io { cashbackStore.save(next) }
-        cashbackOffers = next
+        cashbackData = next
         onSaved()
     }
 
     fun deleteCashback(id: String, onSaved: () -> Unit) = task {
-        val next = checkNotNull(cashbackOffers).filterNot { it.id == id }
+        val current = checkNotNull(cashbackData)
+        val next = current.copy(offers = current.offers.filterNot { it.id == id })
         io { cashbackStore.save(next) }
-        cashbackOffers = next
+        cashbackData = next
         onSaved()
     }
 

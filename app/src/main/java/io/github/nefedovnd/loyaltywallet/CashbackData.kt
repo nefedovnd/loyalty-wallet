@@ -22,7 +22,11 @@ internal enum class CashbackCategory(val label: String, val icon: Int, vararg va
     MARKETPLACES("Маркетплейсы", R.drawable.ic_cashback_bag),
     DIXY("Дикси", R.drawable.ic_cashback_store),
     PHARMACIES("Аптеки", R.drawable.ic_cashback_pharmacy),
-    FLOWERS("Цветы", R.drawable.ic_cashback_flower);
+    FLOWERS("Цветы", R.drawable.ic_cashback_flower),
+    MEDICINE("Медицина", R.drawable.ic_cashback_medicine),
+    HOME_REPAIR("Дом и ремонт", R.drawable.ic_cashback_repair),
+    EXHIBITIONS_MUSEUMS("Выставки и музеи", R.drawable.ic_cashback_museum),
+    CONCERTS("Концерты", R.drawable.ic_cashback_concert);
 
     companion object {
         fun presetName(name: String): String? = entries.firstOrNull { it.label.equals(name, true) }?.label

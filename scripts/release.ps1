@@ -26,9 +26,6 @@ try {
     }
 
     if ($Publish) {
-        $visibility = gh repo view $repository --json visibility --jq .visibility
-        Assert-Success 'Repository lookup'
-        if ($visibility -ne 'PRIVATE') { throw 'The target GitHub repository must be private.' }
         if (git status --porcelain) { throw 'Commit the release changes before publishing.' }
         $head = git rev-parse HEAD
         Assert-Success 'Git commit lookup'
@@ -90,7 +87,7 @@ try {
             '--title', "Karman $version", '--latest')
         if ($NotesFile) { $arguments += @('--notes-file', $NotesFile) } else { $arguments += '--generate-notes' }
         gh @arguments
-        Assert-Success 'Private release publication'
+        Assert-Success 'Release publication'
     }
 } finally {
     Remove-Item Env:WALLET_KEYSTORE, Env:WALLET_SIGNING_PASSWORD -ErrorAction SilentlyContinue

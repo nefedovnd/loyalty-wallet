@@ -16,17 +16,18 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -115,25 +116,54 @@ internal fun ScanScreen(model: WalletModel) {
 }
 
 @Composable
+internal fun UpdateBanner(release: WalletRelease, enabled: Boolean, open: () -> Unit) {
+    Surface(
+        onClick = open, enabled = enabled, shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 10.dp),
+    ) {
+        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Icon(Icons.Default.Info, null)
+            Text("Доступно обновление ${release.version}", Modifier.weight(1f),
+                style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            Icon(Icons.AutoMirrored.Filled.ArrowForward, null)
+        }
+    }
+}
+
+@Composable
 internal fun UpdateScreen(model: WalletModel, install: () -> Unit) {
     val context = LocalContext.current
     var token by remember { mutableStateOf("") }
-    var replacing by remember { mutableStateOf(false) }
-    LaunchedEffect(model.configured, model.updateStatus) {
-        if (model.configured && model.updateStatus == "GitHub подключён") {
-            token = ""
-            replacing = false
-        }
-    }
+    var editingToken by remember { mutableStateOf(false) }
 
     Column(
         Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 26.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Text("Версия ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
-        Text("Новые версии загружаются из закрытого репозитория ${BuildConfig.RELEASE_REPO}.",
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (!model.configured || replacing) {
+        Button(onClick = { model.checkUpdates() }, enabled = !model.updating) { Text("Проверить обновления") }
+        if (model.updating) LinearProgressIndicator(Modifier.fillMaxWidth())
+        model.available?.let { release ->
+            Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    Text("Версия ${release.version}", style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.SemiBold)
+                    if (release.notes.isNotBlank()) Text(release.notes, style = MaterialTheme.typography.bodyMedium)
+                    if (model.apk == null) {
+                        FilledTonalButton(onClick = { model.downloadUpdate(release) }, enabled = !model.updating) {
+                            Text("Скачать обновление")
+                        }
+                    } else {
+                        FilledTonalButton(onClick = install, enabled = !model.updating) { Text("Установить обновление") }
+                    }
+                }
+            }
+        }
+        if (model.updateStatus.isNotBlank()) Text(model.updateStatus, color = MaterialTheme.colorScheme.primary)
+        HorizontalDivider()
+        if (editingToken) {
             Text("Создайте fine-grained token в GitHub. Выберите только loyalty-wallet и разрешение Contents: Read-only.")
             TextButton(onClick = {
                 val url = "https://github.com/settings/personal-access-tokens/new?name=Karman%20Android&contents=read"
@@ -143,34 +173,25 @@ internal fun UpdateScreen(model: WalletModel, install: () -> Unit) {
             OutlinedTextField(
                 token, { token = it.take(300) }, modifier = Modifier.fillMaxWidth(), singleLine = true,
                 visualTransformation = PasswordVisualTransformation(), label = { Text("Токен GitHub") },
-                enabled = !model.busy,
+                enabled = !model.updating,
             )
-            Button(onClick = { model.configureUpdates(token) }, enabled = token.isNotBlank() && !model.busy) { Text("Подключить GitHub") }
-        }
-        if (model.configured && !replacing) {
-            Button(onClick = model::checkUpdates, enabled = !model.busy) { Text("Проверить обновления") }
-            val release = model.available
-            if (release != null) {
-                Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
-                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                        Text("Версия ${release.version}", style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.SemiBold)
-                        if (release.notes.isNotBlank()) Text(release.notes, style = MaterialTheme.typography.bodyMedium)
-                        if (model.apk == null) {
-                            FilledTonalButton(onClick = { model.downloadUpdate(release) }, enabled = !model.busy) {
-                                Text("Скачать обновление")
-                            }
-                        } else {
-                            FilledTonalButton(onClick = install, enabled = !model.busy) { Text("Установить обновление") }
-                        }
-                    }
+            Button(enabled = token.isNotBlank() && !model.updating, onClick = {
+                model.configureUpdates(token) {
+                    token = ""
+                    editingToken = false
                 }
+            }) { Text("Подключить доступ") }
+            TextButton(enabled = !model.updating, onClick = {
+                token = ""
+                editingToken = false
+            }) { Text("Отмена") }
+        } else {
+            TextButton(onClick = { editingToken = true }, enabled = !model.updating) {
+                Text(if (model.configured) "Заменить токен GitHub" else "Подключить закрытый репозиторий")
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                TextButton(onClick = { replacing = true }, enabled = !model.busy) { Text("Заменить токен") }
-                TextButton(onClick = model::disconnectUpdates, enabled = !model.busy) { Text("Отключить GitHub") }
+            if (model.configured) {
+                TextButton(onClick = model::disconnectUpdates, enabled = !model.updating) { Text("Удалить токен") }
             }
         }
-        if (model.updateStatus.isNotBlank()) Text(model.updateStatus, color = MaterialTheme.colorScheme.primary)
     }
 }

@@ -27,6 +27,7 @@ internal data class WalletRelease(
     val versionCode: Long,
     val notes: String,
     val assetId: Long,
+    val publicDownload: String?,
     val size: Long,
     val digest: String,
 )
@@ -34,46 +35,59 @@ internal data class WalletRelease(
 internal class Updates(private val context: Context) {
     private val secret = UpdateToken(context)
     private val updateDir = File(context.cacheDir, "updates")
+    private val releases = "https://api.github.com/repos/${BuildConfig.RELEASE_REPO}/releases"
     val configured get() = secret.exists
 
-    fun configure(token: String) {
+    fun configure(token: String): WalletRelease? {
         require(token.matches(Regex("[A-Za-z0-9_]{20,300}"))) { "Вставьте токен доступа GitHub." }
-        latest(token)
+        val release = latest(token)
         secret.save(token)
+        return release
     }
 
     fun disconnect() = secret.clear()
 
-    fun latest(): WalletRelease? = latest(secret.read() ?: error("Подключите закрытый репозиторий GitHub."))
+    fun latest(): WalletRelease? = try {
+        latest(token = null)
+    } catch (error: ReleaseAccessException) {
+        val token = secret.read() ?: throw error
+        latest(token)
+    }
 
-    private fun latest(token: String): WalletRelease? {
-        val release = get("https://api.github.com/repos/${BuildConfig.RELEASE_REPO}/releases/latest", token, false) {
+    private fun latest(token: String?): WalletRelease? {
+        val release = get("$releases/latest", token, false) {
             JSONObject(readLimited(it, 2 * MIB).toString(Charsets.UTF_8))
         }
         val assets = release.getJSONArray("assets")
         val pattern = Regex("loyalty-wallet-(\\d+)\\.apk")
-        for (index in 0 until assets.length()) {
-            val asset = assets.getJSONObject(index)
-            val code = pattern.matchEntire(asset.optString("name"))?.groupValues?.get(1)?.toLongOrNull() ?: continue
-            if (code <= BuildConfig.VERSION_CODE) return null
-            val digest = asset.optString("digest")
-            require(digest.matches(Regex("sha256:[a-f0-9]{64}"))) { "У APK в релизе отсутствует контрольная сумма SHA-256." }
-            return WalletRelease(
-                release.optString("tag_name").removePrefix("v"), code, release.optString("body").take(1500),
-                asset.getLong("id"), asset.getLong("size"), digest.removePrefix("sha256:"),
-            )
-        }
-        error("В последнем релизе отсутствует APK приложения.")
+        val (asset, code) = (0 until assets.length()).asSequence().map(assets::getJSONObject).mapNotNull { asset ->
+            val version = pattern.matchEntire(asset.optString("name"))?.groupValues?.get(1)?.toLongOrNull()
+            if (version == null) null else asset to version
+        }.maxByOrNull { it.second } ?: error("В последнем релизе отсутствует APK приложения.")
+        if (code <= BuildConfig.VERSION_CODE) return null
+        val tag = release.getString("tag_name")
+        val digest = asset.optString("digest")
+        require(digest.matches(Regex("sha256:[a-f0-9]{64}"))) { "У APK в релизе отсутствует контрольная сумма SHA-256." }
+        val publicDownload = if (token == null) {
+            "https://github.com/${BuildConfig.RELEASE_REPO}/releases/download/${Uri.encode(tag)}/${asset.getString("name")}"
+        } else null
+        return WalletRelease(
+            tag.removePrefix("v"), code, release.optString("body").take(1500),
+            asset.getLong("id"), publicDownload, asset.getLong("size"), digest.removePrefix("sha256:"),
+        )
     }
 
     fun download(release: WalletRelease): File {
-        val token = secret.read() ?: error("Подключите закрытый репозиторий GitHub.")
+        val token = if (release.publicDownload == null) {
+            secret.read() ?: error("Подключите доступ к закрытому репозиторию GitHub.")
+        } else null
+        val url = release.publicDownload ?: "$releases/assets/${release.assetId}"
         require(release.size in 1..(128L * MIB)) { "Некорректный размер APK." }
         updateDir.mkdirs()
         val pending = File.createTempFile("download-", ".apk", context.cacheDir)
         try {
             val digest = MessageDigest.getInstance("SHA-256")
-            val size = get("https://api.github.com/repos/${BuildConfig.RELEASE_REPO}/releases/assets/${release.assetId}", token, true) {
+            val size = get(url, token, true) {
                 pending.outputStream().use { output -> copyLimited(DigestInputStream(it, digest), output, release.size) }
             }
             require(size == release.size && digest.digest().hex() == release.digest) { "Не совпала контрольная сумма APK." }
@@ -112,13 +126,13 @@ internal class Updates(private val context: Context) {
         require(!existing.isNullOrEmpty() && existing == incoming) { "Подпись APK отличается от установленного приложения." }
     }
 
-    private fun <T> get(url: String, token: String, asset: Boolean, read: (InputStream) -> T): T {
+    private fun <T> get(url: String, token: String?, asset: Boolean, read: (InputStream) -> T): T {
         var uri = URI(url)
         repeat(5) {
             val host = uri.host
             require(uri.scheme == "https" && uri.userInfo == null && uri.port in listOf(-1, 443) &&
-                host in setOf("api.github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com",
-                    "github-releases.githubusercontent.com")
+                (host == "api.github.com" || asset && host in setOf("github.com", "release-assets.githubusercontent.com",
+                    "objects.githubusercontent.com", "github-releases.githubusercontent.com"))
             ) { "GitHub перенаправил на неподдерживаемый адрес." }
             val connection = uri.toURL().openConnection() as HttpURLConnection
             try {
@@ -127,7 +141,7 @@ internal class Updates(private val context: Context) {
                 connection.readTimeout = 30_000
                 connection.setRequestProperty("User-Agent", "LoyaltyWallet-Android")
                 if (host == "api.github.com") {
-                    connection.setRequestProperty("Authorization", "Bearer $token")
+                    if (token != null) connection.setRequestProperty("Authorization", "Bearer $token")
                     connection.setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
                 }
                 connection.setRequestProperty("Accept", if (asset) "application/octet-stream" else "application/vnd.github+json")
@@ -137,7 +151,14 @@ internal class Updates(private val context: Context) {
                         connection.getHeaderField("Location") ?: error("GitHub вернул пустой адрес загрузки."),
                     )
                     401 -> error("GitHub отклонил токен. Проверьте срок его действия.")
-                    403, 404 -> error("GitHub не дал доступ к релизу. Проверьте репозиторий и разрешение Contents: Read-only.")
+                    403, 404, 429 -> {
+                        if (status == 429 || connection.getHeaderField("X-RateLimit-Remaining") == "0") {
+                            throw ReleaseAccessException("GitHub ограничил число запросов. Повторите проверку позже.")
+                        }
+                        throw ReleaseAccessException(if (token == null) {
+                            "Релиз недоступен. Для закрытого репозитория подключите токен GitHub."
+                        } else "GitHub не дал доступ к релизу. Проверьте разрешение Contents: Read-only.")
+                    }
                     else -> error("GitHub вернул HTTP $status. Повторите проверку позже.")
                 }
             } finally {
@@ -147,6 +168,8 @@ internal class Updates(private val context: Context) {
         error("GitHub вернул слишком много перенаправлений.")
     }
 }
+
+private class ReleaseAccessException(message: String) : IllegalStateException(message)
 
 private class UpdateToken(context: Context) {
     private val preferences = context.getSharedPreferences("private-update-settings", Context.MODE_PRIVATE)

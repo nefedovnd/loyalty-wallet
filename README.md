@@ -4,7 +4,7 @@
 
 ## Установка на Galaxy
 
-1. Войдите в GitHub и откройте [последний релиз](https://github.com/nefedovnd/loyalty-wallet/releases/latest).
+1. Откройте [последний релиз](https://github.com/nefedovnd/loyalty-wallet/releases/latest). Для доступа к закрытому репозиторию войдите в GitHub.
 2. Скачайте APK из раздела **Assets** и откройте его на телефоне. Android попросит подтвердить установку.
 3. Если One UI блокирует установку, проверьте настройки разрешения для приложения, из которого открыт APK, и состояние [автоблокировки Samsung](https://www.samsung.com/us/support/answer/ANS10003636/).
 
@@ -25,9 +25,9 @@
 
 ## Обновления из приложения
 
-1. В GitHub [создайте fine-grained personal access token](https://github.com/settings/personal-access-tokens/new?name=Karman%20Android&contents=read). В **Repository access** выберите **Only select repositories → loyalty-wallet**, в **Repository permissions** задайте **Contents → Read-only**.
-2. На телефоне откройте **Данные и настройки → Обновления приложения** и вставьте токен. Android Keystore защищает токен на устройстве.
-3. Нажмите **Проверить обновления**. Если доступна новая версия, скачайте её и подтвердите установку Android. Приложение проверяет контрольную сумму, версию и совпадение подписи APK.
+«Карман» проверяет наличие обновлений при открытии и показывает новую версию на главном экране. Нажмите на уведомление, скачайте APK и подтвердите установку в Android. Приложение проверяет контрольную сумму, версию и совпадение подписи APK. Проверку можно запустить вручную через **Данные и настройки → Обновления приложения**.
+
+Публичные релизы GitHub скачиваются без токена. Для закрытого репозитория в том же разделе выберите **Подключить закрытый репозиторий**. В GitHub [создайте fine-grained personal access token](https://github.com/settings/personal-access-tokens/new?name=Karman%20Android&contents=read) с доступом к `loyalty-wallet` и разрешением **Contents → Read-only**. Android Keystore защищает сохранённый токен на устройстве.
 
 ## Сборка и выпуск
 
@@ -38,7 +38,7 @@
 powershell -ExecutionPolicy Bypass -File .\scripts\release.ps1
 ```
 
-Для нового выпуска увеличьте `walletVersionCode`, обновите `walletVersionName`, отправьте коммит в `main` закрытого репозитория и запустите:
+Для нового выпуска увеличьте `walletVersionCode`, обновите `walletVersionName`, отправьте коммит в `main` репозитория и запустите:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\scripts\release.ps1 -Publish

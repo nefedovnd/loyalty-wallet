@@ -76,6 +76,11 @@ class MainActivity : ComponentActivity() {
         receive(intent)
     }
 
+    override fun onStart() {
+        super.onStart()
+        model.checkUpdates(automatic = true)
+    }
+
     private fun receive(intent: Intent) {
         if (intent.action == CardWidget.OPEN_CODE) {
             intent.getStringExtra(CardWidget.CARD_ID)?.let(model::requestCard)
@@ -134,6 +139,7 @@ private fun WalletApp(model: WalletModel) {
     var captureFile by rememberSaveable { mutableStateOf<String?>(null) }
     var captureCardId by rememberSaveable { mutableStateOf<String?>(null) }
     var scanCardId by rememberSaveable { mutableStateOf<String?>(null) }
+    var updatesFromHome by rememberSaveable { mutableStateOf(false) }
     val photoDirectory = remember(context) { File(context.cacheDir, "card-camera") }
     val pickFront = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         uri?.let { model.photo(it, front = true) }
@@ -232,7 +238,8 @@ private fun WalletApp(model: WalletModel) {
             when (model.screen) {
                 Screen.HOME -> Unit
                 Screen.DETAIL, Screen.TRANSFER -> model.screen = Screen.HOME
-                Screen.UPDATES, Screen.APPLE_WALLET -> model.screen = Screen.TRANSFER
+                Screen.UPDATES -> model.screen = if (updatesFromHome) Screen.HOME else Screen.TRANSFER
+                Screen.APPLE_WALLET -> model.screen = Screen.TRANSFER
                 Screen.EDIT -> model.closeEditor()
                 Screen.SCAN -> discardScan = true
             }
@@ -303,6 +310,14 @@ private fun WalletApp(model: WalletModel) {
                         }
                     },
                 )
+                if (model.screen == Screen.HOME) {
+                    model.available?.let { release ->
+                        UpdateBanner(release, enabled = !model.busy) {
+                            updatesFromHome = true
+                            model.screen = Screen.UPDATES
+                        }
+                    }
+                }
                 if (model.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             }
         },
@@ -330,7 +345,10 @@ private fun WalletApp(model: WalletModel) {
                     import = openFiles,
                     backup = { backup.launch("karman-backup.zip") },
                     csv = { csv.launch("karman-cards.csv") },
-                    updates = { model.screen = Screen.UPDATES },
+                    updates = {
+                        updatesFromHome = false
+                        model.screen = Screen.UPDATES
+                    },
                     appleWallet = { model.screen = Screen.APPLE_WALLET },
                     addWidget = {
                         if (!runCatching { CardWidget.requestPin(context) }.getOrDefault(false)) {

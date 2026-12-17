@@ -3,6 +3,7 @@ package io.github.nefedovnd.loyaltywallet
 import android.app.Application
 import android.content.Intent
 import android.net.Uri
+import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -71,6 +72,9 @@ internal class WalletModel(app: Application) : AndroidViewModel(app) {
         private set
     var updateStatus by mutableStateOf("")
         private set
+    var updating by mutableStateOf(false)
+        private set
+    private var lastUpdateCheck: Long? = null
 
     init {
         load()
@@ -284,32 +288,70 @@ internal class WalletModel(app: Application) : AndroidViewModel(app) {
         notice = if (alias == null) "Сертификат отключён" else "Подпись Apple Wallet подключена"
     }
 
-    fun configureUpdates(token: String) = task {
-        updateStatus = ""
-        io { updates.configure(token.trim()) }
+    fun configureUpdates(token: String, onConnected: () -> Unit) = updateTask {
+        val found = io { updates.configure(token.trim()) }
         configured = true
-        updateStatus = "GitHub подключён"
+        lastUpdateCheck = null
+        setRelease(found)
+        updateStatus = "Доступ к закрытому репозиторию подключён"
+        onConnected()
     }
 
-    fun disconnectUpdates() = task {
+    fun disconnectUpdates() = updateTask {
         io { updates.disconnect() }
         configured = false
-        available = null
-        apk = null
-        updateStatus = ""
+        lastUpdateCheck = null
+        if (available?.publicDownload == null) setRelease(null)
+        refreshRelease(automatic = false)
     }
 
-    fun checkUpdates() = task {
-        val found = io(updates::latest)
+    fun checkUpdates(automatic: Boolean = false) {
+        val now = SystemClock.elapsedRealtime()
+        if (automatic && lastUpdateCheck?.let { now - it < 5 * 60_000L } == true) return
+        updateTask(quiet = automatic) { refreshRelease(automatic) }
+    }
+
+    private suspend fun refreshRelease(automatic: Boolean) {
+        lastUpdateCheck = SystemClock.elapsedRealtime()
+        setRelease(io(updates::latest))
+        updateStatus = when {
+            apk != null -> "Обновление готово к установке"
+            available == null && !automatic -> "Установлена последняя версия"
+            else -> ""
+        }
+    }
+
+    private fun setRelease(found: WalletRelease?) {
+        if (available?.versionCode != found?.versionCode || available?.digest != found?.digest) apk = null
         available = found
-        apk = null
-        updateStatus = if (found == null) "Установлена последняя версия" else ""
     }
 
-    fun downloadUpdate(release: WalletRelease) = task {
-        val file = io { updates.download(release) }
-        apk = file
+    fun downloadUpdate(release: WalletRelease) = updateTask {
+        apk = io { updates.download(release) }
         updateStatus = "Обновление готово к установке"
+    }
+
+    private fun updateTask(quiet: Boolean = false, block: suspend () -> Unit) {
+        if (updating) return
+        updating = true
+        if (!quiet) updateStatus = ""
+        viewModelScope.launch {
+            try {
+                block()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                if (!quiet) {
+                    updateStatus = when (error) {
+                        is java.io.IOException -> "Не удалось связаться с GitHub или сохранить APK. Повторите попытку."
+                        is org.json.JSONException -> "GitHub вернул некорректные данные о релизе."
+                        else -> error.message?.take(220) ?: "Не удалось выполнить обновление."
+                    }
+                }
+            } finally {
+                updating = false
+            }
+        }
     }
 
     private fun dedupKey(card: WalletCard): Triple<String, String, CodeType>? =

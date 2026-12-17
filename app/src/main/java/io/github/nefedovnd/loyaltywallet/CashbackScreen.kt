@@ -81,6 +81,7 @@ private val ShortDate = DateTimeFormatter.ofPattern("d MMM", Russian)
 private val FullDate = DateTimeFormatter.ofPattern("dd.MM.yyyy", Russian)
 
 @Composable
+@OptIn(ExperimentalMaterial3Api::class)
 internal fun CashbackScreen(model: WalletModel) {
     var monthValue by rememberSaveable { mutableStateOf(YearMonth.now().toString()) }
     var byBank by rememberSaveable { mutableStateOf(false) }
@@ -88,6 +89,11 @@ internal fun CashbackScreen(model: WalletModel) {
     var editing by rememberSaveable { mutableStateOf(false) }
     var editId by rememberSaveable { mutableStateOf<String?>(null) }
     var reordering by rememberSaveable(monthValue) { mutableStateOf(false) }
+    var showPromos by rememberSaveable { mutableStateOf(false) }
+    var addMenu by rememberSaveable { mutableStateOf(false) }
+    var importing by rememberSaveable { mutableStateOf(false) }
+    var promoEditing by rememberSaveable { mutableStateOf(false) }
+    var promoId by rememberSaveable { mutableStateOf<String?>(null) }
     val month = YearMonth.parse(monthValue)
     val offers = model.cashbackOffers
     val groups = remember(offers, month, byBank) {
@@ -119,10 +125,11 @@ internal fun CashbackScreen(model: WalletModel) {
             }
             Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(!byBank, { byBank = false }, label = { Text("По категориям") })
-                    FilterChip(byBank, { byBank = true }, label = { Text("По банкам") })
+                    FilterChip(!showPromos && !byBank, { showPromos = false; byBank = false }, label = { Text("По категориям") })
+                    FilterChip(!showPromos && byBank, { showPromos = false; byBank = true }, label = { Text("По банкам") })
+                    FilterChip(showPromos, { showPromos = true }, label = { Text("Промокоды") })
                 }
-                if (!byBank && (groups.size > 1 || savedOrder != null)) {
+                if (!showPromos && !byBank && (groups.size > 1 || savedOrder != null)) {
                     IconButton(onClick = { reordering = true }, enabled = !model.busy) {
                         Icon(painterResource(R.drawable.ic_cashback_reorder), "Изменить порядок категорий")
                     }
@@ -134,6 +141,11 @@ internal fun CashbackScreen(model: WalletModel) {
                     FilledTonalButton(onClick = model::loadCashback, enabled = !model.busy) { Text("Повторить") }
                 }
                 offers == null -> CircularProgressIndicator(Modifier.padding(12.dp))
+                showPromos -> CashbackPromos(
+                    model, month,
+                    editPromo = { promoId = it.id; promoEditing = true },
+                    editOffer = { editId = it.id; editing = true },
+                )
                 groups.isEmpty() -> Surface(
                     modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large,
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -177,12 +189,32 @@ internal fun CashbackScreen(model: WalletModel) {
         }
         if (offers != null && !model.busy && !model.cashbackLoadError) {
             ExtendedFloatingActionButton(
-                onClick = { editId = null; editing = true },
+                onClick = { addMenu = true },
                 icon = { Icon(Icons.Default.Add, null) }, text = { Text("Добавить") },
                 modifier = Modifier.align(Alignment.BottomEnd).padding(20.dp)
-                    .semantics { contentDescription = "Добавить кешбэк" },
+                    .semantics { contentDescription = if (showPromos) "Добавить промокод" else "Добавить кешбэк" },
             )
         }
+    }
+    if (addMenu) {
+        ModalBottomSheet(onDismissRequest = { addMenu = false }) {
+            Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 20.dp)) {
+                ActionRow("Вручную", if (showPromos) "Промокод или скидка" else "Категория, банк и процент") {
+                    addMenu = false
+                    if (showPromos) { promoId = null; promoEditing = true } else { editId = null; editing = true }
+                }
+                ActionRow("Добавить с помощью ИИ", "Импорт из ответа ChatGPT") { addMenu = false; importing = true }
+            }
+        }
+    }
+    if (importing) CashbackImportSheet(model, month, close = { importing = false }) { importedMonth, promosOnly ->
+        monthValue = importedMonth.toString()
+        showPromos = promosOnly
+        importing = false
+    }
+    if (promoEditing) {
+        val promo = model.cashbackPromos.firstOrNull { it.id == promoId }
+        if (promoId == null || promo != null) CashbackPromoEditor(model, month, promo, close = { promoEditing = false })
     }
     if (editing && offers != null) {
         val offer = offers.firstOrNull { it.id == editId }
@@ -190,7 +222,7 @@ internal fun CashbackScreen(model: WalletModel) {
             CashbackEditor(model, month, offer, close = { editing = false })
         }
     }
-    if (reordering && !byBank && offers != null && !model.cashbackLoadError) {
+    if (reordering && !showPromos && !byBank && offers != null && !model.cashbackLoadError) {
         CashbackCategoryOrderSheet(
             labels = groups.mapValues { (_, entries) -> entries.first().category },
             currentOrder = order,
@@ -206,7 +238,8 @@ private fun CashbackRow(offer: CashbackOffer, byBank: Boolean, enabled: Boolean,
     val title = offer.name.ifBlank { if (byBank) offer.category else offer.bank }
     val groupDetail = if (byBank) offer.category else offer.bank
     val detail = listOfNotNull(groupDetail.takeUnless { it.equals(title, true) }, offer.owner.takeIf { it.isNotBlank() },
-        validity(offer.starts, offer.ends)).joinToString(" · ")
+        validity(offer.starts, offer.ends), offer.conditions.takeIf { it.isNotBlank() }, offer.limit.takeIf { it.isNotBlank() },
+        offer.promoCode.takeIf { it.isNotBlank() }?.let { "Промокод $it" }).joinToString(" · ")
     Surface(
         onClick = edit, enabled = enabled, modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -235,6 +268,10 @@ private fun CashbackEditor(model: WalletModel, month: YearMonth, offer: Cashback
     var owner by rememberSaveable(offer?.id) { mutableStateOf(offer?.owner.orEmpty()) }
     var startValue by rememberSaveable(offer?.id) { mutableStateOf(offer?.starts?.toString()) }
     var endValue by rememberSaveable(offer?.id) { mutableStateOf(offer?.ends?.toString()) }
+    var conditions by rememberSaveable(offer?.id) { mutableStateOf(offer?.conditions.orEmpty()) }
+    var limit by rememberSaveable(offer?.id) { mutableStateOf(offer?.limit.orEmpty()) }
+    var promoCode by rememberSaveable(offer?.id) { mutableStateOf(offer?.promoCode.orEmpty()) }
+    var details by rememberSaveable(offer?.id) { mutableStateOf(conditions.isNotBlank() || limit.isNotBlank() || promoCode.isNotBlank()) }
     var dateField by rememberSaveable { mutableStateOf<String?>(null) }
     var confirmDelete by rememberSaveable { mutableStateOf(false) }
     val start = startValue?.let(LocalDate::parse)
@@ -281,11 +318,19 @@ private fun CashbackEditor(model: WalletModel, month: YearMonth, offer: Cashback
             }
             if (rangeError) Text("Дата окончания раньше даты начала.", color = MaterialTheme.colorScheme.error,
                 style = MaterialTheme.typography.bodySmall)
+            TextButton(onClick = { details = !details }) { Text(if (details) "Скрыть дополнительные поля" else "Условия, лимит и промокод") }
+            if (details) {
+                OutlinedTextField(conditions, { conditions = it.take(2000) }, Modifier.fillMaxWidth(),
+                    label = { Text("Условия") }, maxLines = 4, enabled = available)
+                CashbackField(limit, { limit = it.take(160) }, "Лимит кешбэка", available)
+                CashbackField(promoCode, { promoCode = it.take(160) }, "Промокод", available)
+            }
             Button(
                 onClick = {
                     if (parsedRate != null) model.saveCashback(CashbackOffer(
                         id = offer?.id ?: UUID.randomUUID().toString(), month = month, category = category.trim(),
                         bank = bank.trim(), rate = parsedRate, name = name.trim(), owner = owner.trim(), starts = start, ends = end,
+                        conditions = conditions.trim(), limit = limit.trim(), promoCode = promoCode.trim(),
                     ), close)
                 },
                 enabled = available && category.isNotBlank() && bank.isNotBlank() && parsedRate != null && !rangeError,
@@ -372,14 +417,14 @@ internal fun CashbackCategoryIcon(category: String) {
 }
 
 @Composable
-private fun CashbackField(value: String, change: (String) -> Unit, label: String, enabled: Boolean) {
+internal fun CashbackField(value: String, change: (String) -> Unit, label: String, enabled: Boolean) {
     OutlinedTextField(value, change, Modifier.fillMaxWidth(), label = { Text(label) }, singleLine = true,
         enabled = enabled, keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences))
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun CashbackDatePicker(current: LocalDate?, month: YearMonth, dismiss: () -> Unit, select: (LocalDate?) -> Unit) {
+internal fun CashbackDatePicker(current: LocalDate?, month: YearMonth, dismiss: () -> Unit, select: (LocalDate?) -> Unit) {
     val state = rememberDatePickerState(initialSelectedDateMillis = current?.utcMillis(),
         initialDisplayedMonthMillis = (current ?: month.atDay(1)).utcMillis())
     DatePickerDialog(
@@ -396,9 +441,9 @@ private fun CashbackDatePicker(current: LocalDate?, month: YearMonth, dismiss: (
 }
 
 private fun LocalDate.utcMillis() = atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli()
-private fun YearMonth.label() = format(MonthLabel).replaceFirstChar { it.titlecase(Russian) }
+internal fun YearMonth.label() = format(MonthLabel).replaceFirstChar { it.titlecase(Russian) }
 
-private fun validity(start: LocalDate?, end: LocalDate?): String? = when {
+internal fun validity(start: LocalDate?, end: LocalDate?): String? = when {
     start != null && end != null -> "${start.format(ShortDate)} – ${end.format(ShortDate)}"
     start != null -> "С ${start.format(ShortDate)}"
     end != null -> "До ${end.format(ShortDate)}"

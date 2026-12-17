@@ -65,6 +65,7 @@ internal class WalletModel(app: Application) : AndroidViewModel(app) {
     val cashbackCategories get() = cashbackData?.categories.orEmpty()
     val cashbackBanks get() = cashbackData?.banks.orEmpty()
     val cashbackCategoryOrders get() = cashbackData?.categoryOrders.orEmpty()
+    val cashbackPromos get() = cashbackData?.promos.orEmpty()
     var cashbackLoadError by mutableStateOf(false)
         private set
     val syncConflicts get() = cardState.conflicts
@@ -170,6 +171,41 @@ internal class WalletModel(app: Application) : AndroidViewModel(app) {
         val next = current.copy(offers = current.offers.filterNot { it.id == id })
         io { cashbackStore.save(next) }
         cashbackData = next
+        onSaved()
+    }
+
+    fun saveCashbackPromo(promo: CashbackPromo, onSaved: () -> Unit) = task {
+        val next = checkNotNull(cashbackData).withPromo(promo)
+        io { cashbackStore.save(next) }
+        cashbackData = next
+        onSaved()
+    }
+
+    fun deleteCashbackPromo(id: String, onSaved: () -> Unit) = task {
+        val current = checkNotNull(cashbackData)
+        val next = current.copy(promos = current.promos.filterNot { it.id == id })
+        io { cashbackStore.save(next) }
+        cashbackData = next
+        onSaved()
+    }
+
+    fun importCashback(batch: CashbackImport, selected: Set<String>, onSaved: () -> Unit) = task {
+        val current = checkNotNull(cashbackData)
+        val offers = batch.offers.filter { it.id in selected }
+        val promos = batch.promos.filter { it.id in selected }
+        val imported = io {
+            var next = current
+            for (offer in offers) next = next.withOffer(offer, skipDuplicate = true)
+            for (promo in promos) next = next.withPromo(promo, skipDuplicate = true)
+            if (next != current) cashbackStore.save(next)
+            next
+        }
+        cashbackData = imported
+        val addedOffers = imported.offers.size - current.offers.size
+        val addedPromos = imported.promos.size - current.promos.size
+        val duplicates = offers.size + promos.size - addedOffers - addedPromos
+        notice = "Добавлено: кешбэк — $addedOffers, промокоды и скидки — $addedPromos." +
+            if (duplicates > 0) " Повторы: $duplicates." else ""
         onSaved()
     }
 

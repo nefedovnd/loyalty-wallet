@@ -21,7 +21,13 @@ internal enum class Transfer { BACKUP, CSV }
 internal enum class ThemeMode(val label: String) {
     LIGHT("Светлая"),
     DARK("Тёмная"),
-    SYSTEM("Как в системе"),
+    SYSTEM("Как в системе");
+
+    fun usesDarkColors(systemIsDark: Boolean) = when (this) {
+        LIGHT -> false
+        DARK -> true
+        SYSTEM -> systemIsDark
+    }
 }
 internal enum class CardSort(val label: String) {
     NEWEST("По дате добавления"),
@@ -40,7 +46,7 @@ internal class WalletModel(app: Application) : AndroidViewModel(app) {
     private var cardState by mutableStateOf(CardSyncState())
     private var syncSession: SyncSession? = null
     val updates = Updates(app)
-    private val preferences = app.getSharedPreferences("wallet-settings", Application.MODE_PRIVATE)
+    private val preferences = app.getSharedPreferences(WalletPreferencesFile, Application.MODE_PRIVATE)
 
     var screen by mutableStateOf(Screen.HOME)
     var cards by mutableStateOf<List<WalletCard>>(emptyList())
@@ -52,13 +58,9 @@ internal class WalletModel(app: Application) : AndroidViewModel(app) {
         .distinctBy(String::lowercase).sortedWith(String.CASE_INSENSITIVE_ORDER)
     var sort by mutableStateOf(CardSort.entries.firstOrNull { it.name == preferences.getString("sort", null) } ?: CardSort.NEWEST)
         private set
-    var themeMode by mutableStateOf(
-        ThemeMode.entries.firstOrNull { it.name == preferences.getString("theme_mode", null) } ?: ThemeMode.SYSTEM,
-    )
+    var themeMode by mutableStateOf(preferences.readThemeMode())
         private set
-    var themePalette by mutableStateOf(
-        ThemePalette.entries.firstOrNull { it.name == preferences.getString("theme_palette", null) } ?: ThemePalette.PURPLE,
-    )
+    var themePalette by mutableStateOf(preferences.readThemePalette())
         private set
     var cashbackEnabled by mutableStateOf(preferences.getBoolean("cashback_enabled", true))
         private set

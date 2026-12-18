@@ -63,13 +63,14 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.IntentCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.lifecycle.Lifecycle
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import java.io.File
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 
-class MainActivity : ComponentActivity() {
+class WalletActivity : ComponentActivity() {
     private val model by viewModels<WalletModel>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -77,16 +78,21 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         if (savedInstanceState == null) receive(intent)
         setContent {
-            val dark = when (model.themeMode) {
-                ThemeMode.LIGHT -> false
-                ThemeMode.DARK -> true
-                ThemeMode.SYSTEM -> isSystemInDarkTheme()
-            }
+            val dark = model.themeMode.usesDarkColors(isSystemInDarkTheme())
             LaunchedEffect(dark) {
                 enableEdgeToEdge(
                     statusBarStyle = SystemBarStyle.auto(0, 0) { dark },
                     navigationBarStyle = SystemBarStyle.auto(0xE6FFFFFF.toInt(), 0x801B1B1B.toInt()) { dark },
                 )
+            }
+            LaunchedEffect(model.themePalette, dark) {
+                val icon = LauncherIcon.forTheme(model.themePalette, dark)
+                updateTaskIcon(icon)
+                if (updateLauncherIcon(icon) && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                    // Refresh the existing task so Recents can reload cached launcher artwork.
+                    startActivity(Intent(RefreshTaskIcon).setComponent(icon.component(this@WalletActivity))
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
             }
             WalletTheme(model.themePalette, dark) { WalletApp(model) }
         }
@@ -94,6 +100,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (intent.action == RefreshTaskIcon) {
+            updateTaskIcon(LauncherIcon.forTheme(model.themePalette, model.themeMode.usesDarkColors(resources.configuration.isNightMode)))
+            return
+        }
         setIntent(intent)
         receive(intent)
     }

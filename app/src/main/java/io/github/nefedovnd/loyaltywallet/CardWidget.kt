@@ -57,7 +57,7 @@ class CardWidget : AppWidgetProvider() {
         }
 
         private fun launch(context: Context, cardId: String?): PendingIntent {
-            val intent = Intent(context, MainActivity::class.java).apply {
+            val intent = Intent(context, WalletActivity::class.java).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
                 action = if (cardId == null) Intent.ACTION_MAIN else OPEN_CODE
                 if (cardId != null) {

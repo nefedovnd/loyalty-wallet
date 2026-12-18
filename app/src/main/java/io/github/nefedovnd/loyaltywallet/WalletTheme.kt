@@ -1,5 +1,6 @@
 package io.github.nefedovnd.loyaltywallet
 
+import android.content.SharedPreferences
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -11,6 +12,14 @@ import androidx.compose.ui.graphics.Color
 internal enum class ThemePalette(val label: String) {
     PURPLE("Фиолетовая"), BLUE("Синяя"),
 }
+
+internal const val WalletPreferencesFile = "wallet-settings"
+
+internal fun SharedPreferences.readThemeMode(): ThemeMode =
+    ThemeMode.entries.firstOrNull { it.name == getString("theme_mode", null) } ?: ThemeMode.SYSTEM
+
+internal fun SharedPreferences.readThemePalette(): ThemePalette =
+    ThemePalette.entries.firstOrNull { it.name == getString("theme_palette", null) } ?: ThemePalette.PURPLE
 
 internal val LocalWalletPalette = staticCompositionLocalOf { ThemePalette.PURPLE }
 

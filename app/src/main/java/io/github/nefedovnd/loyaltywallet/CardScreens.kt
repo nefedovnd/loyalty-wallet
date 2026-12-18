@@ -126,18 +126,21 @@ internal fun HomeScreen(
             ) {
                 if (showHeading) Text("Мои карты", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.SemiBold)
                 if (!model.busy) {
+                    val blue = LocalWalletPalette.current == ThemePalette.BLUE
+                    val gradient = if (blue) listOf(Color(0xFF082F67), Color(0xFF24599B))
+                        else listOf(Color(0xFF3B285F), Color(0xFF685097))
                     Box(
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(32.dp)).background(
-                            Brush.linearGradient(listOf(Color(0xFF3B285F), Color(0xFF685097))),
+                            Brush.linearGradient(gradient),
                         ),
                     ) {
                         Column(Modifier.fillMaxWidth().padding(24.dp)) {
                             CardStackArtwork(Modifier.fillMaxWidth().height(164.dp))
-                            Text("Здесь будут ваши карты", color = Color(0xFFF9F2FF),
+                            Text("Здесь будут ваши карты", color = if (blue) Color.White else Color(0xFFF9F2FF),
                                 style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
                             Spacer(Modifier.height(8.dp))
                             Text("Добавьте карту вручную, из Apple Wallet или перенесите её из mobile-pocket.",
-                                color = Color(0xFFE7D9F7), style = MaterialTheme.typography.bodyMedium)
+                                color = if (blue) Color(0xFFD7E3FF) else Color(0xFFE7D9F7), style = MaterialTheme.typography.bodyMedium)
                         }
                     }
                     OutlinedButton(onClick = openMigration, modifier = Modifier.fillMaxWidth()) { Text("Перенести из mobile-pocket") }

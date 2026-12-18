@@ -45,8 +45,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -58,7 +56,6 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -91,7 +88,7 @@ class MainActivity : ComponentActivity() {
                     navigationBarStyle = SystemBarStyle.auto(0xE6FFFFFF.toInt(), 0x801B1B1B.toInt()) { dark },
                 )
             }
-            WalletTheme(dark) { WalletApp(model) }
+            WalletTheme(model.themePalette, dark) { WalletApp(model) }
         }
     }
 
@@ -125,36 +122,6 @@ class MainActivity : ComponentActivity() {
         }
         model.receive(ImportRequest(uris, intent.type?.startsWith("image/") == true))
     }
-}
-
-private val LightColors = lightColorScheme(
-    primary = Color(0xFF5C408E), onPrimary = Color.White,
-    primaryContainer = Color(0xFFEADDFF), onPrimaryContainer = Color(0xFF2C174D),
-    secondary = Color(0xFF256653), secondaryContainer = Color(0xFFBCEED9), onSecondaryContainer = Color(0xFF15392F),
-    tertiary = Color(0xFF875063), tertiaryContainer = Color(0xFFFFDBE6), onTertiaryContainer = Color(0xFF402031),
-    background = Color(0xFFFAF8FF), onBackground = Color(0xFF211B2C),
-    surface = Color(0xFFFAF8FF), onSurface = Color(0xFF211B2C),
-    surfaceVariant = Color(0xFFE9E2EF), onSurfaceVariant = Color(0xFF4F4759),
-    surfaceContainerLowest = Color.White, surfaceContainerLow = Color(0xFFF5F0FC),
-    surfaceContainer = Color(0xFFF0EAF8), surfaceContainerHigh = Color(0xFFEAE3F3),
-    outline = Color(0xFF82778D), outlineVariant = Color(0xFFD8CFE2),
-)
-
-private val DarkColors = darkColorScheme(
-    primary = Color(0xFFD6BEFF), onPrimary = Color(0xFF362352),
-    primaryContainer = Color(0xFF513879), onPrimaryContainer = Color(0xFFF2E6FF),
-    secondary = Color(0xFFACE6D0), secondaryContainer = Color(0xFF204D40), onSecondaryContainer = Color(0xFFBCEED9),
-    tertiary = Color(0xFFECB8CA), tertiaryContainer = Color(0xFF603747), onTertiaryContainer = Color(0xFFFFDBE6),
-    background = Color(0xFF15111D), surface = Color(0xFF15111D), onSurface = Color(0xFFEDE5F5),
-    onBackground = Color(0xFFEDE5F5), surfaceVariant = Color(0xFF483F53), onSurfaceVariant = Color(0xFFD8CDE3),
-    surfaceContainerLowest = Color(0xFF100D18), surfaceContainerLow = Color(0xFF201929),
-    surfaceContainer = Color(0xFF241D2E), surfaceContainerHigh = Color(0xFF30263F),
-    outline = Color(0xFFA194AF), outlineVariant = Color(0xFF4C4256),
-)
-
-@Composable
-private fun WalletTheme(dark: Boolean, content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = if (dark) DarkColors else LightColors, content = content)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -407,6 +374,8 @@ private fun WalletApp(model: WalletModel) {
                     enabled = !model.busy && !model.loadError,
                     themeMode = model.themeMode,
                     selectTheme = model::setTheme,
+                    themePalette = model.themePalette,
+                    selectPalette = model::setPalette,
                     cashbackEnabled = model.cashbackEnabled,
                     enableCashback = model::enableCashback,
                     sync = { model.screen = Screen.SYNC },

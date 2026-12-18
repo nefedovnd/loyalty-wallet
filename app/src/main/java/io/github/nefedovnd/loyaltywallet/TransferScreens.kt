@@ -1,7 +1,10 @@
 package io.github.nefedovnd.loyaltywallet
 
 import android.content.Intent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -10,12 +13,14 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -68,7 +73,8 @@ internal fun ActionRow(title: String, description: String, enabled: Boolean = tr
 
 @Composable
 internal fun TransferScreen(
-    canExport: Boolean, enabled: Boolean, themeMode: ThemeMode, selectTheme: (ThemeMode) -> Unit, sync: () -> Unit,
+    canExport: Boolean, enabled: Boolean, themeMode: ThemeMode, selectTheme: (ThemeMode) -> Unit,
+    themePalette: ThemePalette, selectPalette: (ThemePalette) -> Unit, sync: () -> Unit,
     cashbackEnabled: Boolean, enableCashback: (Boolean) -> Unit,
     screenshots: () -> Unit, import: () -> Unit, backup: () -> Unit,
     csv: () -> Unit, updates: () -> Unit, appleWallet: () -> Unit, addWidget: () -> Unit,
@@ -78,7 +84,7 @@ internal fun TransferScreen(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(13.dp),
     ) {
-        ActionRow("Тема оформления", themeMode.label) { choosingTheme = true }
+        ActionRow("Тема оформления", "${themeMode.label} · ${themePalette.label}") { choosingTheme = true }
         Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
             Row(
                 Modifier.fillMaxWidth().toggleable(cashbackEnabled, role = Role.Switch, onValueChange = enableCashback)
@@ -113,28 +119,47 @@ internal fun TransferScreen(
             onDismissRequest = { choosingTheme = false },
             title = { Text("Тема оформления") },
             text = {
-                Column(Modifier.selectableGroup()) {
-                    for (mode in ThemeMode.entries) {
-                        Row(
-                            Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(
-                                selected = themeMode == mode,
-                                role = Role.RadioButton,
-                                onClick = {
-                                    selectTheme(mode)
-                                    choosingTheme = false
-                                },
-                            ),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(14.dp),
-                        ) {
-                            RadioButton(selected = themeMode == mode, onClick = null)
-                            Text(mode.label, style = MaterialTheme.typography.bodyLarge)
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text("Режим", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Column(Modifier.selectableGroup()) {
+                        for (mode in ThemeMode.entries) {
+                            ThemeOption(mode.label, themeMode == mode, { selectTheme(mode) })
+                        }
+                    }
+                    Text("Палитра", Modifier.padding(top = 12.dp), style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Column(Modifier.selectableGroup()) {
+                        for (palette in ThemePalette.entries) {
+                            ThemeOption(palette.label, themePalette == palette, { selectPalette(palette) }) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    for (dark in listOf(false, true)) {
+                                        val colors = palette.colors(dark)
+                                        Box(Modifier.size(24.dp).background(colors.surface, CircleShape)
+                                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape),
+                                            contentAlignment = Alignment.Center) {
+                                            Box(Modifier.size(10.dp).background(colors.primary, CircleShape))
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
             },
             confirmButton = { TextButton(onClick = { choosingTheme = false }) { Text("Закрыть") } },
         )
+    }
+}
+
+@Composable
+private fun ThemeOption(label: String, selected: Boolean, choose: () -> Unit, swatches: @Composable () -> Unit = {}) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(selected, role = Role.RadioButton, onClick = choose),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        RadioButton(selected = selected, onClick = null)
+        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+        swatches()
     }
 }
 

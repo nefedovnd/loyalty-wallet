@@ -1,9 +1,9 @@
 package io.github.nefedovnd.loyaltywallet
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -124,9 +124,12 @@ internal fun CashbackScreen(model: WalletModel) {
                 }
             }
             Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(!showPromos && !byBank, { showPromos = false; byBank = false }, label = { Text("По категориям") })
-                    FilterChip(!showPromos && byBank, { showPromos = false; byBank = true }, label = { Text("По банкам") })
+                Row(
+                    Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    FilterChip(!showPromos && !byBank, { showPromos = false; byBank = false }, label = { Text("Категории") })
+                    FilterChip(!showPromos && byBank, { showPromos = false; byBank = true }, label = { Text("Банки") })
                     FilterChip(showPromos, { showPromos = true }, label = { Text("Промокоды") })
                 }
                 if (!showPromos && !byBank && (groups.size > 1 || savedOrder != null)) {

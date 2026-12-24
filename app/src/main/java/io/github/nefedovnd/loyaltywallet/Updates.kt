@@ -9,6 +9,10 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import androidx.core.content.FileProvider
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
 import java.io.InputStream
@@ -17,10 +21,12 @@ import java.net.URI
 import java.security.DigestInputStream
 import java.security.KeyStore
 import java.security.MessageDigest
+import java.util.concurrent.atomic.AtomicReference
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+import kotlin.coroutines.EmptyCoroutineContext
 
 internal data class WalletRelease(
     val version: String,
@@ -47,15 +53,24 @@ internal class Updates(private val context: Context) {
 
     fun disconnect() = secret.clear()
 
-    fun latest(): WalletRelease? = try {
-        latest(token = null)
-    } catch (error: ReleaseAccessException) {
-        val token = secret.read() ?: throw error
-        latest(token)
+    suspend fun latest(): WalletRelease? = withContext(Dispatchers.IO) {
+        suspendCancellableCoroutine { continuation ->
+            val request = ReleaseRequest()
+            continuation.invokeOnCancellation { request.cancel() }
+            if (!continuation.isActive) return@suspendCancellableCoroutine
+            continuation.resumeWith(runCatching {
+                try {
+                    latest(token = null, request = request)
+                } catch (error: ReleaseAccessException) {
+                    val token = secret.read() ?: throw error
+                    latest(token, request)
+                }
+            })
+        }
     }
 
-    private fun latest(token: String?): WalletRelease? {
-        val release = get("$releases/latest", token, false) {
+    private fun latest(token: String?, request: ReleaseRequest? = null): WalletRelease? {
+        val release = get("$releases/latest", token, false, request) {
             JSONObject(readLimited(it, 2 * MIB).toString(Charsets.UTF_8))
         }
         val assets = release.getJSONArray("assets")
@@ -126,7 +141,9 @@ internal class Updates(private val context: Context) {
         require(!existing.isNullOrEmpty() && existing == incoming) { "Подпись APK отличается от установленного приложения." }
     }
 
-    private fun <T> get(url: String, token: String?, asset: Boolean, read: (InputStream) -> T): T {
+    private fun <T> get(
+        url: String, token: String?, asset: Boolean, request: ReleaseRequest? = null, read: (InputStream) -> T,
+    ): T {
         var uri = URI(url)
         repeat(5) {
             val host = uri.host
@@ -136,6 +153,7 @@ internal class Updates(private val context: Context) {
             ) { "GitHub перенаправил на неподдерживаемый адрес." }
             val connection = uri.toURL().openConnection() as HttpURLConnection
             try {
+                request?.attach(connection)
                 connection.instanceFollowRedirects = false
                 connection.connectTimeout = 12_000
                 connection.readTimeout = 30_000
@@ -162,10 +180,32 @@ internal class Updates(private val context: Context) {
                     else -> error("GitHub вернул HTTP $status. Повторите проверку позже.")
                 }
             } finally {
+                request?.detach(connection)
                 connection.disconnect()
             }
         }
         error("GitHub вернул слишком много перенаправлений.")
+    }
+}
+
+private class ReleaseRequest {
+    @Volatile private var cancelled = false
+    private val active = AtomicReference<HttpURLConnection?>()
+
+    fun attach(connection: HttpURLConnection) {
+        active.set(connection)
+        if (cancelled) throw CancellationException()
+    }
+
+    fun detach(connection: HttpURLConnection) {
+        active.compareAndSet(connection, null)
+    }
+
+    fun cancel() {
+        cancelled = true
+        val connection = active.getAndSet(null) ?: return
+        // Disconnect on an IO thread because cancellation can start on the UI thread.
+        Dispatchers.IO.dispatch(EmptyCoroutineContext, Runnable { runCatching { connection.disconnect() } })
     }
 }
 

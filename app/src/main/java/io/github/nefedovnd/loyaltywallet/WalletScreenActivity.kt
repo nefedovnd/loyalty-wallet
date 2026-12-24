@@ -145,7 +145,10 @@ open class WalletScreenActivity : ComponentActivity() {
     }
 
     override fun onStop() {
-        if (!session.leavingForTheme) model.stopSync()
+        if (!session.leavingForTheme) {
+            model.stopSync()
+            model.stopAutomaticUpdateCheck()
+        }
         super.onStop()
     }
 

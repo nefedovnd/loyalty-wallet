@@ -11,6 +11,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -118,6 +119,7 @@ internal class WalletModel(app: Application) : AndroidViewModel(app) {
     var updating by mutableStateOf(false)
         private set
     private var lastUpdateCheck: Long? = null
+    private var automaticUpdateCheck: Job? = null
 
     init {
         load()
@@ -531,9 +533,14 @@ internal class WalletModel(app: Application) : AndroidViewModel(app) {
         updateTask(quiet = automatic) { refreshRelease(automatic) }
     }
 
+    fun stopAutomaticUpdateCheck() {
+        automaticUpdateCheck?.cancel()
+        automaticUpdateCheck = null
+    }
+
     private suspend fun refreshRelease(automatic: Boolean) {
         lastUpdateCheck = SystemClock.elapsedRealtime()
-        setRelease(io(updates::latest))
+        setRelease(updates.latest())
         updateStatus = when {
             apk != null -> "Обновление готово к установке"
             available == null && !automatic -> "Установлена последняя версия"
@@ -555,7 +562,7 @@ internal class WalletModel(app: Application) : AndroidViewModel(app) {
         if (updating) return
         updating = true
         if (!quiet) updateStatus = ""
-        viewModelScope.launch {
+        val job = viewModelScope.launch {
             try {
                 block()
             } catch (cancelled: CancellationException) {
@@ -572,6 +579,7 @@ internal class WalletModel(app: Application) : AndroidViewModel(app) {
                 updating = false
             }
         }
+        if (quiet) automaticUpdateCheck = job
     }
 
     private fun dedupKey(card: WalletCard): Triple<String, String, CodeType>? =

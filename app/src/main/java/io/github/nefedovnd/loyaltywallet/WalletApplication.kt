@@ -5,6 +5,13 @@ import android.content.res.Configuration
 
 class WalletApplication : Application() {
     private var systemIsDark = false
+    internal var taskHandoff: WalletTaskHandoff? = null
+
+    internal fun takeTaskHandoff(token: String?): WalletTaskHandoff? {
+        val handoff = taskHandoff?.takeIf { it.token == token }
+        if (handoff != null) taskHandoff = null
+        return handoff
+    }
 
     override fun onCreate() {
         super.onCreate()

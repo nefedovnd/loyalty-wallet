@@ -1,6 +1,7 @@
 package io.github.nefedovnd.loyaltywallet
 
 import android.Manifest
+import android.app.Application
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -47,6 +48,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -64,34 +66,67 @@ import androidx.core.content.IntentCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import java.io.File
+import java.util.UUID
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 
-class WalletActivity : ComponentActivity() {
-    private val model by viewModels<WalletModel>()
+class PurpleDarkWalletActivity : WalletScreenActivity()
+class BlueLightWalletActivity : WalletScreenActivity()
+class BlueDarkWalletActivity : WalletScreenActivity()
+
+internal class WalletTaskHandoff(val state: Bundle, val models: ViewModelStore) {
+    val token = UUID.randomUUID().toString()
+}
+
+private const val ThemeHandoffToken = "theme_handoff_token"
+
+private class WalletSession(app: Application, val models: ViewModelStore) : ViewModel() {
+    val model = ViewModelProvider(models, ViewModelProvider.AndroidViewModelFactory.getInstance(app))[WalletModel::class.java]
+    var leavingForTheme = false
+
+    override fun onCleared() {
+        if (!leavingForTheme) models.clear()
+    }
+}
+
+open class WalletScreenActivity : ComponentActivity() {
+    private var inheritedModels: ViewModelStore? = null
+    private val session by viewModels<WalletSession> {
+        viewModelFactory { initializer { WalletSession(application, inheritedModels ?: ViewModelStore()) } }
+    }
+    private val model get() = session.model
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
+        val handoff = (application as WalletApplication).takeTaskHandoff(intent.getStringExtra(ThemeHandoffToken))
+        inheritedModels = handoff?.models
+        super.onCreate(savedInstanceState ?: handoff?.state)
         enableEdgeToEdge()
-        if (savedInstanceState == null) receive(intent)
+        if (savedInstanceState == null && handoff == null) receive(intent)
         setContent {
             val dark = model.themeMode.usesDarkColors(isSystemInDarkTheme())
+            val lifecycleState by lifecycle.currentStateFlow.collectAsState()
             LaunchedEffect(dark) {
                 enableEdgeToEdge(
                     statusBarStyle = SystemBarStyle.auto(0, 0) { dark },
                     navigationBarStyle = SystemBarStyle.auto(0xE6FFFFFF.toInt(), 0x801B1B1B.toInt()) { dark },
                 )
             }
-            LaunchedEffect(model.themePalette, dark) {
-                val icon = LauncherIcon.forTheme(model.themePalette, dark)
+            val icon = LauncherIcon.forTheme(model.themePalette, dark)
+            LaunchedEffect(icon) {
                 updateTaskIcon(icon)
-                if (updateLauncherIcon(icon) && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
-                    // Refresh the existing task so Recents can reload cached launcher artwork.
-                    startActivity(Intent(RefreshTaskIcon).setComponent(icon.component(this@WalletActivity))
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                updateLauncherIcon(icon)
+            }
+            LaunchedEffect(icon, lifecycleState) {
+                if (lifecycleState == Lifecycle.State.RESUMED && this@WalletScreenActivity.javaClass != icon.activity) {
+                    moveToThemedTask(icon)
                 }
             }
             WalletTheme(model.themePalette, dark) { WalletApp(model) }
@@ -100,10 +135,6 @@ class WalletActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        if (intent.action == RefreshTaskIcon) {
-            updateTaskIcon(LauncherIcon.forTheme(model.themePalette, model.themeMode.usesDarkColors(resources.configuration.isNightMode)))
-            return
-        }
         setIntent(intent)
         receive(intent)
     }
@@ -114,8 +145,24 @@ class WalletActivity : ComponentActivity() {
     }
 
     override fun onStop() {
-        model.stopSync()
+        if (!session.leavingForTheme) model.stopSync()
         super.onStop()
+    }
+
+    private fun moveToThemedTask(icon: LauncherIcon) {
+        if (isFinishing || session.leavingForTheme) return
+        // Carry the current screen state and model to the replacement task.
+        val state = Bundle()
+        super.onSaveInstanceState(state)
+        val handoff = WalletTaskHandoff(state, session.models)
+        val app = application as WalletApplication
+        app.taskHandoff = handoff
+        session.leavingForTheme = true
+        // Recents can use the root activity's manifest icon even when it ignores TaskDescription.
+        startActivity(Intent(Intent.ACTION_MAIN).setClass(this, icon.activity)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
+            .putExtra(ThemeHandoffToken, handoff.token))
+        finishAndRemoveTask()
     }
 
     private fun receive(intent: Intent) {

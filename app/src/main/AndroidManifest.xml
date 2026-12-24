@@ -16,7 +16,11 @@
         <activity
             android:name=".WalletActivity"
             android:exported="true"
-            android:launchMode="singleTop">
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:relinquishTaskIdentity="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.NoDisplay">
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -42,9 +46,19 @@
         <activity
             android:name=".LauncherActivity"
             android:exported="false"
+            android:excludeFromRecents="true"
             android:noHistory="true"
             android:relinquishTaskIdentity="true"
+            android:taskAffinity=""
             android:theme="@android:style/Theme.NoDisplay" />
+        <activity android:name=".WalletScreenActivity" android:exported="false"
+            android:icon="@drawable/ic_wallet" android:launchMode="singleTop" />
+        <activity android:name=".PurpleDarkWalletActivity" android:exported="false"
+            android:icon="@drawable/ic_wallet_purple_dark" android:launchMode="singleTop" />
+        <activity android:name=".BlueLightWalletActivity" android:exported="false"
+            android:icon="@drawable/ic_wallet_blue_light" android:launchMode="singleTop" />
+        <activity android:name=".BlueDarkWalletActivity" android:exported="false"
+            android:icon="@drawable/ic_wallet_blue_dark" android:launchMode="singleTop" />
         <!-- Keep the original launcher component so existing shortcuts can resolve it after an update. -->
         <activity-alias
             android:name=".MainActivity"
